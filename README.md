@@ -64,12 +64,17 @@ that policy the instant onchain state breaches it.
    └──────────────────────────────────────────────────────────────────────┘
 ```
 
-**Two triggers, on purpose.** The Blockchain Event trigger on `HealthCritical` gives
-low-latency reaction — Guardian moves in the same block range as the risk appearing. The
-Schedule trigger is a backstop: if an event is missed (reorg, indexer lag, an RPC hiccup,
-or a health-factor decay that never emits an event because no transaction touched the
-position), the poll still catches the breach. Event-driven for speed, polling for
-guaranteed eventual correctness.
+**Two triggers were the intent. Only one of them actually runs.**
+
+The Blockchain Event trigger on `HealthCritical` is **verified to fire unattended** — see
+[Autonomy, measured](#autonomy-measured). Guardian reacts in the same block range as the risk
+appearing, with no human and no polling involved.
+
+The Schedule trigger (`*/5`) was designed as a backstop for missed events. **It has never
+fired.** On this account KeeperHub's scheduler does not run cron triggers at all — proven with
+a controlled experiment, not inferred. The node is left in the workflow because its
+configuration is correct and it would work if the scheduler ran, but **Guardian's reliability
+today rests entirely on the event trigger.** No backstop is claimed.
 
 **Guardian re-reads before it writes.** The event carries a health factor, but Guardian
 does not trust it as the basis for spending money. It reads `healthFactor()` fresh and
@@ -198,6 +203,33 @@ so the condition goes false and nothing is sent — which exercises the whole re
 path for free. That dry run is what caught the Condition misconfiguration described in
 `docs/ONBOARDING_FRICTION.md`, before any money was at stake.
 
+## Autonomy, measured
+
+Every claim below is an observation, not a design statement.
+
+| Trigger | Fires unattended? | Evidence |
+|---|---|---|
+| Blockchain Event | **Yes — verified** | A control workflow triggered on `CollateralAdded` self-retriggered in a loop: collateral moved `2206 → 2211 → 2216 → 2226 → 2231e18` in `+5e18` steps with zero manual input. Only an unattended event trigger can produce that. |
+| Schedule (`*/5`) | **No — never fired** | See below. |
+
+### How the schedule trigger was ruled out
+
+Guardian's `*/5` cron produced nothing across multiple boundaries. That alone was ambiguous —
+KeeperHub might arm only one trigger per workflow. So a **schedule-only** control workflow was
+created (`*/2`, single Schedule trigger, `enabled: true`, one write action):
+
+- Across three consecutive `*/2` boundaries it never fired.
+- The **same workflow executed manually succeeded immediately** and landed a real transaction
+  (`0x2da2d8f8ef0a5aab29c1b722169327c722762536e8a637b26c4f8ae77aa8565e`).
+
+So the action path, wallet, ABI and network config are all fine. The scheduler simply does not
+run. This is not a multi-trigger limitation — a lone Schedule trigger fails identically.
+
+A detection trap worth knowing: KeeperHub exposes **no way to enumerate executions**. There is
+no `list_executions`, and `get_workflow` accepts `includeExecutions: true` but silently omits
+the field. Unattended runs are therefore invisible through the API, which is why every test
+above uses **on-chain state** as the signal.
+
 ## Verified runs
 
 Guardian has executed against Sepolia. Both branches are confirmed, not asserted.
@@ -257,7 +289,7 @@ is undocumented, and `script/render-audit.mjs` calls it out explicitly for that 
 |---|---|---|
 | Threshold not breached | Condition false; no transaction, zero gas. A deliberate skip, not an error | **Verified** — `m5d7l2di…` |
 | Position in danger | Condition true; `addCollateral` lands; health factor recovers | **Verified** — `di14v9q8…` |
-| Missed / lagged event | Schedule trigger catches the breach on its next poll | **Verified** — both triggers wired and firing |
+| Missed / lagged event | Intended: Schedule trigger catches it on the next poll | **NOT handled.** The scheduler never fires on this account, so a missed event is currently unrecovered until someone runs the workflow manually |
 | Duplicate or reorged event | Fresh read finds a healthy position → condition false → skip | **Verified** by the skip run: the rescue path is only reachable when the *contract* says so |
 | Gas spike | KeeperHub retries with backoff rather than overpaying a temporary spike | Documented; not reproducible on demand — Sepolia sat at ~1.1 gwei throughout |
 | Transaction reverts or is dropped | Retry; state is re-read first, so an already-landed rescue is not duplicated | By construction (re-read + `idempotency_key`) |
@@ -393,8 +425,8 @@ docs/                                        demo script, submission draft, fric
 | Surface | Use |
 |---|---|
 | MCP server | Entire workflow lifecycle driven by an agent: create, validate, execute, inspect |
-| Blockchain Event trigger | Primary, low-latency reaction to `HealthCritical` |
-| Schedule trigger | Backstop poll for missed events |
+| Blockchain Event trigger | Primary reaction to `HealthCritical` — verified firing unattended |
+| Schedule trigger | Configured as a backstop; never fired on this account (see Autonomy, measured) |
 | `web3/read-contract` | Fresh `healthFactor()` read before acting |
 | `web3/write-contract` | The protective `addCollateral` transaction |
 | Condition node | Threshold branch on `hf < 1.2e18` |

@@ -30,9 +30,10 @@ Built entirely on KeeperHub, Guardian monitors a lending position on Sepolia and
 moment onchain state breaches its threshold:
 
 1. **Blockchain Event trigger** on the position's `HealthCritical` event — low-latency
-   reaction, in the same block range as the risk appearing.
-2. **Schedule trigger** as a backstop — catches breaches whose event was missed to indexer
-   lag, a reorg, an RPC hiccup, or health-factor decay that emitted no event at all.
+   reaction, in the same block range as the risk appearing. **Verified firing unattended.**
+2. **Schedule trigger** configured as a backstop. It has never fired: KeeperHub's scheduler
+   does not run cron triggers on this account. We proved this rather than assumed it, and we
+   do not claim the backstop works — see "Autonomy, stated precisely" below.
 3. **`web3/read-contract`** re-reads `healthFactor()` fresh from the contract.
 4. **Condition node** evaluates `healthFactor < 1.2e18`.
 5. **`web3/write-contract`** sends `addCollateral(700e18)` — a real transaction, signed by
@@ -53,6 +54,29 @@ The inverse case is verified too: execution `m5d7l2dihya5wx6xg69so` ran the same
 against a healthy position — `condition: false`, `transactionHashes: []`, completed in 599 ms
 having spent nothing. "Do not act" is a first-class outcome, recorded as a decision rather
 than an error.
+
+### Autonomy, stated precisely
+
+Guardian's rescue is autonomous via its **event** trigger, and we verified that rather than
+asserting it. A control workflow triggered on `CollateralAdded` self-retriggered in a loop —
+collateral moved `2206 → 2211 → 2216 → 2226 → 2231e18` in `+5e18` steps with **zero manual
+input**. Only a genuinely unattended event trigger produces that.
+
+The **schedule** trigger does not work. Guardian's `*/5` cron never fired, and a
+schedule-only control workflow (`*/2`, `enabled: true`) never fired across three consecutive
+boundaries — while the *same* workflow executed manually succeeded immediately and landed a
+real transaction. The action path is fine; KeeperHub's scheduler simply does not run cron on
+this account. There is no error, warning, or plan-gating hint.
+
+We could have quietly shipped "event-driven with a scheduled backstop" — it is in the
+architecture and nothing would have contradicted it. Instead the backstop claim is withdrawn:
+a missed event is currently **unrecovered**. The finding is written up as the most serious
+entry in our friction log.
+
+Establishing this was itself obstructed: KeeperHub exposes **no way to enumerate executions**
+(no `list_executions`; `get_workflow` silently ignores `includeExecutions`), so platform-
+triggered runs are invisible through the API. Every experiment above had to use on-chain state
+as the signal.
 
 ### The design decision we're proudest of
 
@@ -93,7 +117,7 @@ Failure handling, with honest status labels rather than blanket claims:
 |---|---|---|
 | Threshold not breached | Condition false → skip, zero gas | **Verified** (`m5d7l2di…`) |
 | Position in danger | `addCollateral` lands, health factor recovers | **Verified** (`di14v9q8…`) |
-| Missed / lagged event | Schedule trigger backstops the event trigger | **Verified** — both fire |
+| Missed / lagged event | Intended backstop via Schedule trigger | **NOT handled** — scheduler never fires; documented rather than claimed |
 | Duplicate / reorged event | Fresh read → healthy position → skip | **Verified** by the skip run |
 | Duplicate execution request | `idempotency_key` returns the original result for 24 h | **Used** on the rescue run |
 | Gas spike | KeeperHub retries with backoff | Documented — not reproducible on demand; Sepolia held ~1.1 gwei throughout |
@@ -141,8 +165,8 @@ threshold — not of architecture.
 
 - **MCP server** — the entire workflow lifecycle is agent-driven: create, validate, execute,
   inspect
-- **Blockchain Event trigger** — primary reaction path
-- **Schedule trigger** — reliability backstop
+- **Blockchain Event trigger** — primary reaction path, verified firing unattended
+- **Schedule trigger** — configured, but never fires on this account (documented, not claimed)
 - **`web3/read-contract`** / **`web3/write-contract`** — read state, send the protective tx
 - **Condition node** — threshold branching
 - **Org wallet integration** — signs and pays gas without exposing user keys

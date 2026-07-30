@@ -5,7 +5,8 @@ Written while building Guardian, in the order the friction was hit, from a cold 
 
 Every entry below is **reproduced first-hand**, with the exact error text and a concrete
 suggested fix. Entries 1–11 cover the core agent (cold start → landed Sepolia transaction);
-12–14 cover the paid x402 marketplace side.
+12–14 the paid x402 marketplace; 15–17 automation and observability — including the most
+serious finding of the build, a Schedule trigger that reports healthy and never runs.
 
 ---
 
@@ -363,6 +364,84 @@ while a two-word keyword works.
 
 **Suggested fix.** Either relax to OR/BM25-style ranking, or relabel the parameter as a
 keyword search so agents phrase queries accordingly.
+
+## 15. Schedule triggers never fire
+
+**Severity: critical — the workflow reports healthy and simply never runs.**
+
+A Schedule trigger configured exactly as documented does not fire. Guardian's `*/5` cron
+produced nothing across multiple boundaries while `enabled: true`. To rule out a
+multi-trigger limitation, a **schedule-only** control workflow was created:
+
+```json
+{ "triggerType": "Schedule", "scheduleCron": "*/2 * * * *", "scheduleTimezone": "UTC" }
+```
+
+Single trigger, one write action, `enabled: true`, `deactivatedAt: null`. Across three
+consecutive `*/2` boundaries it never fired. The **same workflow run manually succeeded
+instantly** and landed a real transaction
+(`0x2da2d8f8ef0a5aab29c1b722169327c722762536e8a637b26c4f8ae77aa8565e`), so the action, wallet,
+ABI and network config are all correct. Only the scheduler is absent.
+
+For contrast, an **Event** trigger control workflow fired unattended immediately and
+repeatedly — collateral moved `2206 → 2211 → 2216 → 2226 → 2231e18` in `+5e18` steps with zero
+manual input. So event automation works on this account; cron does not.
+
+There is no error, no warning, no `402`, and no plan-gating hint. `create_workflow`'s own
+description states that passing `enabled=true` makes "schedule/event/block/webhook triggers
+fire immediately". Event does. Schedule does not.
+
+**Why this is the most damaging finding here.** An agent whose entire purpose is unattended
+operation reports every green light — `valid: true`, `enabled: true`, correct cron — and then
+silently never runs. Anyone building a monitoring workflow would reasonably ship it believing
+it was live.
+
+**Suggested fix.** If cron is plan-gated, reject it at `create_workflow` with the same clean
+`402 upgrade_required` used for `HTTP Request` — that pattern already exists and works well.
+If it is a bug, surface scheduler registration state on `get_workflow` (e.g.
+`nextScheduledRun`) so "armed" is observable rather than assumed.
+
+## 16. Executions cannot be enumerated, so unattended runs are invisible
+
+**Severity: high — you cannot verify that automation works.**
+
+There is no `list_executions` tool among the 35 exposed. `get_workflow` accepts
+`includeExecutions: true`, but the response contains **no `executions` key at all** — verified
+against a workflow with a known, non-empty execution history:
+
+```
+keys: category, chain, createdAt, ..., workflowType     # no "executions"
+executions field: None
+```
+
+`get_execution` works, but requires an id you can only obtain from `execute_workflow`'s
+response — i.e. only for runs you started yourself. **Any run triggered by the platform is
+undiscoverable through the API.**
+
+This is what made finding #15 hard to establish: "did the schedule fire?" is unanswerable via
+MCP, so every experiment above had to use on-chain state as a side channel. It also means an
+agent cannot audit its own unattended behaviour, which undercuts the audit-trail story.
+
+**Suggested fix.** Add `list_executions(workflowId, limit, since)`, or actually honour
+`includeExecutions`. Either would have turned a multi-hour investigation into one call.
+
+## 17. `delete_workflow` is blocked by execution history, with no way to clear it
+
+**Severity: low — but it leaves permanent clutter.**
+
+```
+409 Conflict
+{"error":"Workflow has execution history. Delete executions first before deleting the
+  workflow.","hasExecutions":true}
+```
+
+No tool deletes executions. So any workflow that has ever run cannot be removed via MCP, and
+throwaway or mistaken workflows accumulate in the org forever. Combined with #6
+(`validate_workflow` requiring an existing workflow, so iteration creates drafts), an agent
+iterating on a design leaves permanent debris it has no way to clean up.
+
+**Suggested fix.** Support soft-delete/archive, cascade on explicit confirmation, or expose
+execution deletion.
 
 ---
 

@@ -16,8 +16,9 @@
  *
  * Usage:
  *   node script/render-audit.mjs <executionId>
- *   node script/render-audit.mjs                 # most recent execution
  *   node script/render-audit.mjs <id> --json     # machine-readable
+ *
+ * executionId is required: KeeperHub has no execution-listing API.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -93,12 +94,25 @@ async function main() {
   await kh.connect();
 
   if (!executionId) {
-    const wfId = env.KEEPERHUB_WORKFLOW_ID;
-    if (!wfId) throw new Error('pass an executionId, or set KEEPERHUB_WORKFLOW_ID in .env');
-    const wf = await kh.call('get_workflow', { workflowId: wfId, includeExecutions: true });
-    const execs = wf?.executions ?? [];
-    if (!execs.length) throw new Error('no executions found; pass an executionId explicitly');
-    executionId = execs[0].id;
+    // There is deliberately no "latest execution" lookup here.
+    //
+    // KeeperHub's MCP surface exposes no way to enumerate executions: there is no
+    // list_executions tool, and get_workflow accepts `includeExecutions: true` but
+    // silently ignores it — the response contains no `executions` key at all, even
+    // for a workflow with a known execution history. An earlier version of this
+    // script relied on that field and would have reported "no executions found"
+    // for a workflow that had run many times. Worse, it made unattended runs
+    // undetectable through the API.
+    //
+    // So: executionId is required, and execute_workflow returns it.
+    throw new Error(
+      'An executionId is required.\n\n' +
+      'KeeperHub exposes no execution-listing API (no list_executions; get_workflow\n' +
+      'ignores includeExecutions), so "the latest execution" cannot be resolved.\n' +
+      'Take the id from execute_workflow\'s response, or from the Runs tab in the UI:\n' +
+      '  node script/kh.mjs call execute_workflow \'{"workflowId":"<id>"}\'\n' +
+      '  node script/render-audit.mjs <executionId>',
+    );
   }
 
   const rec = await kh.call('get_execution', { executionId });
@@ -172,7 +186,7 @@ async function main() {
     const at = t.output?.data?.triggeredAt ?? '—';
     console.log(`     ${statusMark(t.status)} ${t.nodeName.padEnd(24)} fired at ${at}`);
   }
-  console.log(c(DIM, '       event-driven for latency; scheduled poll as the backstop'));
+  console.log(c(DIM, '       event trigger verified firing unattended; the schedule trigger never fires'));
   console.log();
 
   // 2. What it read
@@ -276,7 +290,10 @@ async function main() {
     [decided === true && write?.status === 'success', 'rescue executed', 'write landed and was reconciled on chain'],
     [write?.status === 'error', 'write failed', 'KeeperHub retries with backoff; state is re-read first'],
     [sponsored, 'gas sponsorship active', 'verify via executed call frame, not tx.to'],
-    [triggers.length > 1, 'missed / lagged event', `${triggers.length} triggers wired — scheduled poll backstops the event`],
+    // Deliberately NOT claimed as handled: KeeperHub's scheduler does not fire cron
+    // triggers on this account (proven with a schedule-only control workflow), so the
+    // backstop is configured but inert. See README "Autonomy, measured".
+    [false, 'missed / lagged event', 'NOT handled — schedule trigger never fires; event trigger only'],
     [reads.length > 1, 'duplicate or reorged event', 'state re-read before write → replay finds a healthy position and skips'],
   ];
   for (const [active, label, detail] of notes) {

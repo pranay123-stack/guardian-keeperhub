@@ -5,7 +5,11 @@ one terminal. Stage everything before recording; the only live action is `increa
 
 ## Pre-flight checklist
 
-- [ ] Position reset to safe: `./script/reset-position.sh` (health factor back to 1.5e18)
+- [ ] **`./script/reset-position.sh` — MANDATORY, not optional.** Trigger-autonomy testing
+      inflated collateral to `2236e18`. From that state `increaseDebt(400e18)` lands at
+      HF `1.2422`, which is *above* the 1.2 threshold — no `HealthCritical`, and Guardian
+      correctly does nothing. Reset restores `1500/1000`, so staging danger gives HF `1.0714`
+      and the demo works.
 - [ ] Guardian workflow `9g9l8cvag0dictvllfvtw` **enabled** in KeeperHub
 - [ ] Org wallet: no funding needed — KeeperHub gas-sponsors the write (`sponsored: true`)
 - [ ] Etherscan tab open on the contract, **Events** sub-tab
@@ -30,16 +34,22 @@ one terminal. Stage everything before recording; the only live action is `increa
 > "So I built Guardian — an autonomous agent on KeeperHub that watches this position and
 > rescues it for me.
 >
-> It has two triggers. A blockchain event trigger on the contract's `HealthCritical` event,
-> for speed. And a schedule trigger polling every few minutes as a backstop, in case an
-> event is ever missed. Then it reads the health factor, checks it against a 1.2 threshold,
+> It's driven by a blockchain event trigger on the contract's `HealthCritical` event, so it
+> reacts the moment the risk appears. Then it reads the health factor, checks it against a
+> 1.2 threshold,
 > and if we're in danger it sends `addCollateral` — onchain, signed by KeeperHub's
 > non-custodial Turnkey wallet.
 >
 > Critically, Guardian never holds my keys. It holds a policy."
 
-*Show:* KeeperHub workflow graph. Trace the path with the cursor: triggers → read →
+*Show:* KeeperHub workflow graph. Trace the path with the cursor: trigger → read →
 condition → write → notify.
+
+**Do not claim the schedule trigger provides a backstop.** It is present in the workflow but
+never fires — KeeperHub's scheduler does not run cron on this account, which we proved with a
+control experiment. The event trigger *is* verified to fire unattended. If a judge asks about
+the second trigger node, that finding is a strength, not a gap: it is written up as the most
+serious entry in `docs/ONBOARDING_FRICTION.md`.
 
 ## 0:45 – 1:05 · Stage the danger
 
@@ -116,9 +126,9 @@ is handled but untriggered. Nothing is over-claimed.
 
 ## 2:20 – 2:30 · Close
 
-> "Guardian: liquidation protection as an autonomous agent. Event-driven, with a polling
-> backstop. Retries and gas handling from KeeperHub. Full audit trail. And it never holds my
-> keys.
+> "Guardian: liquidation protection as an autonomous agent. Event-driven, verified firing
+> with no human in the loop. Gas sponsored by KeeperHub. Full audit trail. And it never holds
+> my keys.
 >
 > Contract and workflow JSON are in the repo. Thanks for watching."
 
