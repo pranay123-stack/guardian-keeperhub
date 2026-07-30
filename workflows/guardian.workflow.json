@@ -1,0 +1,221 @@
+{
+  "name": "Guardian — Autonomous Liquidation Protection",
+  "description": "Monitors MockLendingPosition on Sepolia and executes a protective addCollateral when the health factor drops below 1.2e18. Event-driven with a scheduled backstop; re-reads state before writing so duplicate or reorged events cannot cause a duplicate rescue.",
+  "nodes": [
+    {
+      "id": "trigger-1",
+      "type": "trigger",
+      "position": {
+        "x": 0,
+        "y": -120
+      },
+      "data": {
+        "type": "trigger",
+        "label": "HealthCritical Event",
+        "description": "Fires when MockLendingPosition emits HealthCritical.",
+        "status": "idle",
+        "config": {
+          "triggerType": "Event",
+          "network": "11155111",
+          "contractAddress": "0x675C1ecEd58e4f20f5d4FF49823a42055206abf8",
+          "contractABI": "[{\"type\":\"constructor\",\"inputs\":[{\"name\":\"_collateral\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"_debt\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"DANGER_THRESHOLD\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"LIQUIDATION_THRESHOLD\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"addCollateral\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"collateral\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"debt\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"healthFactor\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"increaseDebt\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"isInDanger\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"bool\",\"internalType\":\"bool\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"owner\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"address\",\"internalType\":\"address\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"resetPosition\",\"inputs\":[{\"name\":\"_collateral\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"_debt\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"event\",\"name\":\"CollateralAdded\",\"inputs\":[{\"name\":\"by\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"newHealthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"DebtIncreased\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"newHealthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"HealthCritical\",\"inputs\":[{\"name\":\"healthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"Liquidated\",\"inputs\":[{\"name\":\"collateralSeized\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false}]",
+          "eventName": "HealthCritical"
+        }
+      }
+    },
+    {
+      "id": "trigger-2",
+      "type": "trigger",
+      "position": {
+        "x": 0,
+        "y": 120
+      },
+      "data": {
+        "type": "trigger",
+        "label": "Backstop Poll",
+        "description": "Polls every 5 minutes in case an event is missed (reorg, indexer lag, silent decay).",
+        "status": "idle",
+        "config": {
+          "triggerType": "Schedule",
+          "scheduleCron": "*/5 * * * *",
+          "scheduleTimezone": "UTC"
+        }
+      }
+    },
+    {
+      "id": "step-1",
+      "type": "action",
+      "position": {
+        "x": 260,
+        "y": 0
+      },
+      "data": {
+        "type": "action",
+        "label": "Read Health Factor",
+        "description": "Re-read healthFactor() from the contract. Makes the run idempotent under duplicate or reorged events.",
+        "status": "idle",
+        "config": {
+          "actionType": "web3/read-contract",
+          "network": "11155111",
+          "contractAddress": "0x675C1ecEd58e4f20f5d4FF49823a42055206abf8",
+          "abi": "[{\"type\":\"constructor\",\"inputs\":[{\"name\":\"_collateral\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"_debt\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"DANGER_THRESHOLD\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"LIQUIDATION_THRESHOLD\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"addCollateral\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"collateral\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"debt\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"healthFactor\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"increaseDebt\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"isInDanger\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"bool\",\"internalType\":\"bool\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"owner\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"address\",\"internalType\":\"address\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"resetPosition\",\"inputs\":[{\"name\":\"_collateral\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"_debt\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"event\",\"name\":\"CollateralAdded\",\"inputs\":[{\"name\":\"by\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"newHealthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"DebtIncreased\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"newHealthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"HealthCritical\",\"inputs\":[{\"name\":\"healthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"Liquidated\",\"inputs\":[{\"name\":\"collateralSeized\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false}]",
+          "abiFunction": "healthFactor",
+          "functionArgs": "[]"
+        }
+      }
+    },
+    {
+      "id": "step-2",
+      "type": "action",
+      "position": {
+        "x": 520,
+        "y": 0
+      },
+      "data": {
+        "type": "action",
+        "label": "Condition",
+        "description": "Act only when healthFactor < 1200000000000000000 (1.2e18).",
+        "status": "idle",
+        "config": {
+          "actionType": "Condition",
+          "condition": "{{@step-1:Read Health Factor.result}} < 1200000000000000000",
+          "group": {
+            "id": "group-danger",
+            "logic": "AND",
+            "rules": [
+              {
+                "id": "rule-hf-below-danger",
+                "leftOperand": "{{@step-1:Read Health Factor.result}}",
+                "operator": "<",
+                "rightOperand": "1200000000000000000"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "step-3",
+      "type": "action",
+      "position": {
+        "x": 800,
+        "y": -80
+      },
+      "data": {
+        "type": "action",
+        "label": "Add Collateral",
+        "description": "Rescue the position by adding 700000000000000000000 (700e18) collateral.",
+        "status": "idle",
+        "config": {
+          "actionType": "web3/write-contract",
+          "network": "11155111",
+          "contractAddress": "0x675C1ecEd58e4f20f5d4FF49823a42055206abf8",
+          "abi": "[{\"type\":\"constructor\",\"inputs\":[{\"name\":\"_collateral\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"_debt\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"DANGER_THRESHOLD\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"LIQUIDATION_THRESHOLD\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"addCollateral\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"collateral\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"debt\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"healthFactor\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"increaseDebt\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"isInDanger\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"bool\",\"internalType\":\"bool\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"owner\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"address\",\"internalType\":\"address\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"resetPosition\",\"inputs\":[{\"name\":\"_collateral\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"_debt\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"event\",\"name\":\"CollateralAdded\",\"inputs\":[{\"name\":\"by\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"newHealthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"DebtIncreased\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"newHealthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"HealthCritical\",\"inputs\":[{\"name\":\"healthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"Liquidated\",\"inputs\":[{\"name\":\"collateralSeized\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false}]",
+          "abiFunction": "addCollateral",
+          "functionArgs": "[\"700000000000000000000\"]",
+          "integrationId": "mmv58zm9s49rt4auwj1w5"
+        }
+      }
+    },
+    {
+      "id": "step-4",
+      "type": "action",
+      "position": {
+        "x": 1060,
+        "y": -80
+      },
+      "data": {
+        "type": "action",
+        "label": "Read Health Factor After",
+        "description": "Confirm recovery by reading healthFactor() again after the write.",
+        "status": "idle",
+        "config": {
+          "actionType": "web3/read-contract",
+          "network": "11155111",
+          "contractAddress": "0x675C1ecEd58e4f20f5d4FF49823a42055206abf8",
+          "abi": "[{\"type\":\"constructor\",\"inputs\":[{\"name\":\"_collateral\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"_debt\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"DANGER_THRESHOLD\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"LIQUIDATION_THRESHOLD\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"addCollateral\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"collateral\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"debt\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"healthFactor\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"increaseDebt\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"function\",\"name\":\"isInDanger\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"bool\",\"internalType\":\"bool\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"owner\",\"inputs\":[],\"outputs\":[{\"name\":\"\",\"type\":\"address\",\"internalType\":\"address\"}],\"stateMutability\":\"view\"},{\"type\":\"function\",\"name\":\"resetPosition\",\"inputs\":[{\"name\":\"_collateral\",\"type\":\"uint256\",\"internalType\":\"uint256\"},{\"name\":\"_debt\",\"type\":\"uint256\",\"internalType\":\"uint256\"}],\"outputs\":[],\"stateMutability\":\"nonpayable\"},{\"type\":\"event\",\"name\":\"CollateralAdded\",\"inputs\":[{\"name\":\"by\",\"type\":\"address\",\"indexed\":true,\"internalType\":\"address\"},{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"newHealthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"DebtIncreased\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"},{\"name\":\"newHealthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"HealthCritical\",\"inputs\":[{\"name\":\"healthFactor\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false},{\"type\":\"event\",\"name\":\"Liquidated\",\"inputs\":[{\"name\":\"collateralSeized\",\"type\":\"uint256\",\"indexed\":false,\"internalType\":\"uint256\"}],\"anonymous\":false}]",
+          "abiFunction": "healthFactor",
+          "functionArgs": "[]"
+        }
+      }
+    },
+    {
+      "id": "step-5",
+      "type": "action",
+      "position": {
+        "x": 1320,
+        "y": -80
+      },
+      "data": {
+        "type": "action",
+        "label": "Confirm Transaction",
+        "description": "Confirm the rescue transaction and capture block number + explorer link.",
+        "status": "idle",
+        "config": {
+          "actionType": "web3/get-transaction",
+          "network": "11155111",
+          "transactionHash": "{{@step-3:Add Collateral.transactionHash}}"
+        }
+      }
+    },
+    {
+      "id": "step-6",
+      "type": "action",
+      "position": {
+        "x": 1580,
+        "y": -80
+      },
+      "data": {
+        "type": "action",
+        "label": "Notify Rescue",
+        "description": "Report tx hash, old vs new health factor, and gas used.",
+        "status": "idle",
+        "config": {
+          "actionType": "sendgrid/send-email",
+          "emailTo": "pranaygaurav4555@gmail.com",
+          "emailSubject": "Guardian rescued the position",
+          "emailBody": "Guardian detected a health factor breach and executed a protective addCollateral.\n\nHealth factor before : {{@step-1:Read Health Factor.result}}\nDanger threshold     : 1200000000000000000 (1.2e18)\nHealth factor after  : {{@step-4:Read Health Factor After.result}}\n\nCollateral added     : 700000000000000000000 (700e18)\nTransaction hash     : {{@step-3:Add Collateral.transactionHash}}\nBlock                : {{@step-5:Confirm Transaction.blockNumber}}\nEtherscan            : {{@step-5:Confirm Transaction.transactionLink}}\n\nContract             : 0x675C1ecEd58e4f20f5d4FF49823a42055206abf8\nFired at             : {{@__system:System.isoTimestamp}}"
+        }
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-trigger-1-step-1",
+      "source": "trigger-1",
+      "target": "step-1"
+    },
+    {
+      "id": "e-trigger-2-step-1",
+      "source": "trigger-2",
+      "target": "step-1"
+    },
+    {
+      "id": "e-step-1-step-2",
+      "source": "step-1",
+      "target": "step-2"
+    },
+    {
+      "id": "e-step-2-step-3",
+      "source": "step-2",
+      "target": "step-3",
+      "sourceHandle": "true"
+    },
+    {
+      "id": "e-step-3-step-4",
+      "source": "step-3",
+      "target": "step-4"
+    },
+    {
+      "id": "e-step-4-step-5",
+      "source": "step-4",
+      "target": "step-5"
+    },
+    {
+      "id": "e-step-5-step-6",
+      "source": "step-5",
+      "target": "step-6"
+    }
+  ],
+  "enabled": false
+}
