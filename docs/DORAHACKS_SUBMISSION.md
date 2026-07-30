@@ -105,6 +105,32 @@ KeeperHub's paid Pro plan (`402 upgrade_required`). Rather than pay, Guardian re
 its audit renderer, which reads the receipt over RPC — and reconciles it against the value
 KeeperHub reported.
 
+### The paid side: Guardian's diagnosis as a service
+
+Guardian protects one position. Its *diagnosis* is published to the KeeperHub marketplace as
+`position-health-check` — read-only, so it spends no gas, which is what makes a per-call price
+honest.
+
+| | |
+|---|---|
+| Slug | `position-health-check` (workflow `b4d23rawuyf6hj1nmgb8a`) |
+| Price | **$0.02 USDC / call** |
+| Inputs | `{ positionAddress }` — works against any MockLendingPosition, not just ours |
+| Discovery | first of 83 listings under `search_workflows {"sort":"recent"}` |
+
+Calling it returns a complete x402 v2 challenge (captured verbatim in
+`workflows/x402-challenge.json`): `scheme: exact`, `network: eip155:8453`, real USDC,
+`amount: 20000`. `call_workflow` deliberately does not auto-pay — it returns the challenge
+with concrete settlement paths.
+
+**Status, stated precisely:** the listing is live and priced, discovery works, and the full
+discover → call → result loop is verified — we temporarily repriced to `0`, invoked it as an
+external agent (execution `6jlqnhfjcp8psnssnrosh`), and restored `$0.02`. The one step not
+exercised is the EIP-3009 signature itself, because settlement is on **Base mainnet in real
+USDC** while the workflow reads Sepolia, and this build deliberately stayed at zero cost. The
+challenge, the wallet (`0xC5E688437aE98A213e9A24120208ac7B0fB083E2`), and the code path are all
+in place.
+
 ### Not coupled to the mock
 
 `MockLendingPosition` is a legible, free-to-operate stand-in with the same shape as a real
@@ -121,7 +147,11 @@ threshold — not of architecture.
 - **Condition node** — threshold branching
 - **Org wallet integration** — signs and pays gas without exposing user keys
 - **`get_execution`** — the audit trail
-- **x402 / MPP** — position health check published as a paid agent-callable service
+- **x402 marketplace** — the health check published as a paid, agent-callable service
+- **Gas sponsorship** — writes relayed by KeeperHub; the org wallet's balance never moved
+- **`idempotency_key`** — replay protection on `execute_workflow`
+- **ERC-8004 ReputationRegistry** — `call_workflow` responses carry an on-chain feedback
+  prompt (agent id `31875`), so buyers can rate the service
 
 ## Chain
 

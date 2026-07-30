@@ -5,12 +5,12 @@ one terminal. Stage everything before recording; the only live action is `increa
 
 ## Pre-flight checklist
 
-- [ ] Position reset to safe: `cast send $POSITION_ADDRESS "resetPosition(uint256,uint256)" 1500000000000000000000 1000000000000000000000 --account guardian-deployer --rpc-url $SEPOLIA_RPC_URL`
-- [ ] Guardian workflow **enabled** in KeeperHub
-- [ ] Org wallet funded with Sepolia ETH (check `get_wallet_integration`)
+- [ ] Position reset to safe: `./script/reset-position.sh` (health factor back to 1.5e18)
+- [ ] Guardian workflow `9g9l8cvag0dictvllfvtw` **enabled** in KeeperHub
+- [ ] Org wallet: no funding needed — KeeperHub gas-sponsors the write (`sponsored: true`)
 - [ ] Etherscan tab open on the contract, **Events** sub-tab
 - [ ] Terminal font large enough to read at 1080p
-- [ ] Notification channel (Discord/Telegram) visible on screen
+- [ ] Email inbox for the rescue notification visible on screen (`NOTIFY_EMAIL`)
 
 ---
 
@@ -33,8 +33,8 @@ one terminal. Stage everything before recording; the only live action is `increa
 > It has two triggers. A blockchain event trigger on the contract's `HealthCritical` event,
 > for speed. And a schedule trigger polling every few minutes as a backstop, in case an
 > event is ever missed. Then it reads the health factor, checks it against a 1.2 threshold,
-> and if we're in danger it sends `addCollateral` — onchain, signed by the KeeperHub org
-> wallet.
+> and if we're in danger it sends `addCollateral` — onchain, signed by KeeperHub's
+> non-custodial Turnkey wallet.
 >
 > Critically, Guardian never holds my keys. It holds a policy."
 
@@ -47,8 +47,7 @@ condition → write → notify.
 
 *Run:*
 ```bash
-cast send $POSITION_ADDRESS "increaseDebt(uint256)" 400000000000000000000 \
-  --account guardian-deployer --rpc-url $SEPOLIA_RPC_URL
+./script/stage-danger.sh
 ```
 
 > "Health factor just dropped from 1.5 to 1.07. That's below the 1.2 danger threshold, and
@@ -74,12 +73,16 @@ cast send $POSITION_ADDRESS "increaseDebt(uint256)" 400000000000000000000 \
 
 ## 1:35 – 2:00 · Proof onchain
 
-> "Here's the transaction on Etherscan. Sent by the KeeperHub org wallet, calling
-> `addCollateral` with 700. Gas used, right there. This is a real transaction on Sepolia —
-> not a simulation."
+> "Here's the transaction on Etherscan — status success, block 11380354, 80,274 gas. It called
+> `addCollateral` with 700. This is a real transaction on Sepolia, not a simulation."
 
-*Show:* Etherscan transaction page. Highlight From (org wallet), the decoded input, gas used,
-and the `CollateralAdded` event.
+*Show:* Etherscan transaction page for
+`0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68`. Highlight the success
+status, gas used, and the `CollateralAdded` event in the logs.
+
+Do **not** say "sent by the org wallet" — KeeperHub relayed this with sponsored gas, so `from`
+is a KeeperHub relayer and `to` is a relay wrapper. The `CollateralAdded` log is the clean
+on-camera proof that the call reached our contract.
 
 > "And the position: health factor 1.571. Back above the threshold. Rescued, with no human
 > in the loop."
@@ -97,10 +100,19 @@ and the `CollateralAdded` event.
 
 *Run:*
 ```bash
-node script/render-audit.mjs <executionId>
+node script/render-audit.mjs          # latest execution
 ```
 
-*Show:* the rendered audit trail.
+*Show:* the rendered audit trail. Pause on the GAS block — it reconciles against
+`eth_getTransactionReceipt` rather than trusting the reported value — and on the FAILURE
+MODES list, where a filled dot marks what this run actually exercised and a hollow one what
+is handled but untriggered. Nothing is over-claimed.
+
+*Optional line, if you want to name the sponsorship subtlety:*
+
+> "Worth pointing out — KeeperHub relayed this with sponsored gas, so on Etherscan the `to`
+> address is a relay wrapper, not my contract. Guardian verifies by tracing the executed call
+> frame instead. If you checked `tx.to` you'd wrongly think nothing happened."
 
 ## 2:20 – 2:30 · Close
 
@@ -119,6 +131,22 @@ needs no changes between takes.
 
 ## Optional B-roll (only if under time)
 
-The x402 side: an external agent calls Guardian's paid health-check workflow, gets a 402
-challenge, auto-pays a few cents, receives the result. Cut this first if you're over 2:30 —
-the core rescue loop is the story.
+The x402 side — Guardian's diagnosis sold per call:
+
+```bash
+node script/kh.mjs call search_workflows '{"sort":"recent"}'
+# -> position-health-check  $0.02  read   (first of 83 listings)
+
+node script/kh.mjs call call_workflow '{"slug":"position-health-check","inputs":{"positionAddress":"0x675C1ecEd58e4f20f5d4FF49823a42055206abf8"}}'
+# -> 402 Payment Required + full x402 v2 challenge
+```
+
+> "Guardian protects my position. Its diagnosis is also a product — listed on KeeperHub's
+> marketplace at two cents a call. Any other agent can discover it and buy a health check.
+> Here's the x402 challenge it hands back."
+
+Be accurate about what you show: the listing is live and priced, discovery works, and the
+call loop is verified — but settlement is Base mainnet in real USDC, so the signature step
+was not exercised in this build. Say "here is the payment challenge", not "watch it pay".
+
+Cut this first if you are over 2:30 — the rescue loop is the story.
