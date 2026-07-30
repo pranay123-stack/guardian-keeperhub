@@ -93,9 +93,11 @@ Ethereum Sepolia (chain id **11155111**)
 | | |
 |---|---|
 | GitHub | TBD |
-| Contract (Etherscan, verified) | TBD |
-| Guardian's rescue transaction | TBD |
+| Contract (Etherscan, verified) | https://sepolia.etherscan.io/address/0x675c1eced58e4f20f5d4ff49823a42055206abf8#code |
+| Guardian's rescue transaction | TBD — Phase 2 |
 | Demo video | TBD |
+
+Contract address: `0x675C1ecEd58e4f20f5d4FF49823a42055206abf8`
 
 ## Team
 

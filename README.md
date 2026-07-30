@@ -114,15 +114,20 @@ Chosen to be a faithful *shape* of a real lending position while staying legible
 it at a real Aave v3 `getUserAccountData` position is a change of address, ABI, and
 threshold, not of architecture.
 
-### Deployment
-
-<!-- PHASE-0-PENDING: fill in once ./script/deploy.sh has run against Sepolia -->
+### Deployment (live on Sepolia)
 
 | | |
 |---|---|
-| Address | `TBD` |
-| Etherscan | `TBD` |
+| Address | [`0x675C1ecEd58e4f20f5d4FF49823a42055206abf8`](https://sepolia.etherscan.io/address/0x675c1eced58e4f20f5d4ff49823a42055206abf8#code) |
+| Deploy tx | [`0xf6ac6faf7f768fa0d282203fc57bb590cabe2c2828f6327a4b84aea055013227`](https://sepolia.etherscan.io/tx/0xf6ac6faf7f768fa0d282203fc57bb590cabe2c2828f6327a4b84aea055013227) |
+| Block | `11380145` |
+| Deploy gas | `380606` @ 1.123 gwei = `0.000427579792304338 ETH` |
+| Owner / deployer | `0xfC2Afe55439982238EB505eB94746F643D30f71c` |
 | Constructor args | `collateral = 1500e18`, `debt = 1000e18` |
+| Source verified | Yes — `v0.8.33+commit.64118f21`, optimizer 200 runs |
+
+Confirmed on chain at deploy time: `healthFactor() = 1.5e18`, `isInDanger() = false`,
+`DANGER_THRESHOLD = 1.2e18`, `LIQUIDATION_THRESHOLD = 1e18`, runtime code 1193 bytes.
 
 ## Zero-to-first-transaction quickstart
 
