@@ -130,8 +130,7 @@ Assumes [Foundry](https://book.getfoundry.sh/getting-started/installation), Node
 `jq`.
 
 ```bash
-git clone <this-repo> && cd guardian
-forge install
+git clone --recurse-submodules <this-repo> && cd guardian
 forge test                     # 14 tests, no network needed
 ```
 
