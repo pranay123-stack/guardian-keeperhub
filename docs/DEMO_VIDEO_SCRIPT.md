@@ -83,12 +83,17 @@ serious entry in `docs/ONBOARDING_FRICTION.md`.
 
 ## 1:35 – 2:00 · Proof onchain
 
-> "Here's the transaction on Etherscan — status success, block 11380354, 80,274 gas. It called
+> "Here's the transaction on Etherscan — status success, and there's the gas used. It called
 > `addCollateral` with 700. This is a real transaction on Sepolia, not a simulation."
 
-*Show:* Etherscan transaction page for
-`0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68`. Highlight the success
-status, gas used, and the `CollateralAdded` event in the logs.
+*Show:* the Etherscan page for the transaction **this run just produced** — take its hash from
+the KeeperHub execution view, not from these notes. Highlight the success status, gas used, and
+the `CollateralAdded` event in the logs.
+
+Quote whatever block and gas *your* run reports rather than the numbers in this script; they
+will differ. If the live run fails for any reason, the original verified rescue is
+[`0xca6f6b40…f999e68`](https://sepolia.etherscan.io/tx/0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68)
+(block `11380354`, gas `80274`) and can stand in — say so if you use it.
 
 Do **not** say "sent by the org wallet" — KeeperHub relayed this with sponsored gas, so `from`
 is a KeeperHub relayer and `to` is a relay wrapper. The `CollateralAdded` log is the clean
@@ -108,10 +113,15 @@ on-camera proof that the call reached our contract.
 > When an agent is authorized to spend money on my behalf, 'it worked' isn't good enough. I
 > need to see *why* it decided to act."
 
-*Run:*
+*Run:* (grab the execution id from the KeeperHub **Runs** tab first — KeeperHub has no
+execution-listing API, so the id must come from the UI or from `execute_workflow`'s response)
+
 ```bash
-node script/render-audit.mjs          # latest execution
+node script/render-audit.mjs <executionId>
 ```
+
+Have the id copied to your clipboard **before** recording. There is no "latest execution"
+shortcut — the command errors without an id, and you do not want to discover that on camera.
 
 *Show:* the rendered audit trail. Pause on the GAS block — it reconciles against
 `eth_getTransactionReceipt` rather than trusting the reported value — and on the FAILURE
