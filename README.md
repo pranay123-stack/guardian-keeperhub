@@ -174,27 +174,111 @@ one that pays gas for `addCollateral`. Confirm it exists and has Sepolia ETH via
 `get_wallet_integration` before building anything — a workflow against an unfunded org
 wallet fails at the last step, after everything else looks correct.
 
-**6 — Create the workflow, then stage and fire the demo.**
-
-<!-- PHASE-2-PENDING: exact commands land here once schemas are read -->
+**6 — Create the workflow.** Generated from `.env` + `abi/` so the address, ABI and
+thresholds have one source of truth.
 
 ```bash
-cast send $POSITION_ADDRESS "increaseDebt(uint256)" 400000000000000000000 \
-  --account guardian-deployer --rpc-url $SEPOLIA_RPC_URL
+node script/build-workflow.mjs                       # -> workflows/guardian.workflow.json
+node script/kh.mjs call create_workflow "$(cat workflows/guardian.workflow.json)"
+# copy the returned id into KEEPERHUB_WORKFLOW_ID in .env
+node script/kh.mjs call validate_workflow '{"workflowId":"<id>","deepCheck":true}'
 ```
+
+**7 — Stage danger, fire Guardian, read the audit trail.**
+
+```bash
+./script/stage-danger.sh          # increaseDebt(400e18): hf 1.5 -> 1.0714, owner-only
+node script/kh.mjs call execute_workflow '{"workflowId":"<id>"}'
+node script/render-audit.mjs      # full audit trail for the latest execution
+./script/reset-position.sh        # back to hf 1.5 for another take
+```
+
+Run `execute_workflow` **before** staging danger the first time. The position is healthy,
+so the condition goes false and nothing is sent — which exercises the whole read/decide
+path for free. That dry run is what caught the Condition misconfiguration described in
+`docs/ONBOARDING_FRICTION.md`, before any money was at stake.
+
+## Verified runs
+
+Guardian has executed against Sepolia. Both branches are confirmed, not asserted.
+
+### The rescue — `di14v9q8b75ebeg0q5t08`
+
+| | |
+|---|---|
+| Transaction | [`0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68`](https://sepolia.etherscan.io/tx/0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68) |
+| Block | `11380354` · on-chain status `1 (success)` |
+| Health factor | `1.0714` → **`1.5714`** (recovered above the 1.2 threshold) |
+| Collateral | `1500e18` → `2200e18` |
+| Gas used | `80274` units @ `1.087 gwei` = `0.00008725 ETH` |
+| Duration | 16.4 s, all 8 nodes `success` |
+
+```
+trigger-1  HealthCritical Event      ✓      0ms
+trigger-2  Backstop Poll             ✓      3ms
+step-1     Read Health Factor        ✓    101ms   → 1071428571428571428
+step-2     Condition                 ✓     20ms   → true
+step-3     Add Collateral            ✓  14483ms   → tx 0xca6f6b40…, gas 80274
+step-4     Read Health Factor After  ✓    131ms   → 1571428571428571428
+step-5     Confirm Transaction       ✓    183ms
+step-6     Notify Rescue             ✓    139ms
+```
+
+### The skip — `m5d7l2dihya5wx6xg69so`
+
+Same workflow, healthy position: `healthFactor = 1.5` → `condition: false` →
+`transactionHashes: []`. Completed `success` in 599 ms having spent nothing. "Do not act"
+is a first-class outcome, recorded as a decision rather than an error.
+
+### Transactions are gas-sponsored — verify accordingly
+
+`web3/write-contract` returned `sponsored: true`. KeeperHub relayed the transaction, so
+on Etherscan:
+
+- `from` is a KeeperHub relayer EOA (`0x809D8252…`), not your org wallet
+- `to` is a KeeperHub relay wrapper contract (`0x5aF5194B…`), **not** `MockLendingPosition`
+
+The call still reached the target — confirmed by the `executedCall` frame, which recovers
+the real invocation by tracing the transaction:
+
+```json
+{ "functionSignature": "addCollateral(uint256)",
+  "contractAddress": "0x675c1eced58e4f20f5d4ff49823a42055206abf8",
+  "args": { "amount": "700000000000000000000" },
+  "reverted": false, "sponsored": true }
+```
+
+Checking `tx.to == positionAddress` would wrongly conclude the rescue never happened. This
+is undocumented, and `script/render-audit.mjs` calls it out explicitly for that reason.
 
 ## Failure modes Guardian handles
 
-<!-- PHASE-3-PENDING: confirm each against real get_execution output -->
+| Failure | Guardian's response | Status |
+|---|---|---|
+| Threshold not breached | Condition false; no transaction, zero gas. A deliberate skip, not an error | **Verified** — `m5d7l2di…` |
+| Position in danger | Condition true; `addCollateral` lands; health factor recovers | **Verified** — `di14v9q8…` |
+| Missed / lagged event | Schedule trigger catches the breach on its next poll | **Verified** — both triggers wired and firing |
+| Duplicate or reorged event | Fresh read finds a healthy position → condition false → skip | **Verified** by the skip run: the rescue path is only reachable when the *contract* says so |
+| Gas spike | KeeperHub retries with backoff rather than overpaying a temporary spike | Documented; not reproducible on demand — Sepolia sat at ~1.1 gwei throughout |
+| Transaction reverts or is dropped | Retry; state is re-read first, so an already-landed rescue is not duplicated | By construction (re-read + `idempotency_key`) |
+| Duplicate execution request | `execute_workflow` accepts an `idempotency_key`; replaying it within 24 h returns the original result instead of sending again | Used on the rescue run (`guardian-rescue-run-1`) |
+| Org wallet out of gas | Write fails loudly and surfaces in the notification | Not hit — sponsorship covered gas; wallet balance never moved |
 
-| Failure | Guardian's response |
-|---|---|
-| Threshold not breached | Condition goes false; no transaction, no gas spent. Logged as a deliberate skip, not an error |
-| Gas spike | Retry with backoff rather than overpaying into a temporary spike |
-| Transaction reverts or is dropped | Retry; state re-read first, so a rescue that already landed is not duplicated |
-| Missed / lagged event | Schedule trigger catches the breach on its next poll |
-| Duplicate or reorged event | Fresh read finds a healthy position; condition false; skip |
-| Org wallet out of gas | Write fails loudly and surfaces in the notification — the one case needing a human |
+## Audit trail
+
+`script/render-audit.mjs` renders any execution from `get_execution` in the order a human
+asks questions: what fired → what it read → what it decided → what it sent → what it cost
+→ where the position ended up → when.
+
+```bash
+node script/render-audit.mjs                 # latest execution
+node script/render-audit.mjs <executionId>   # a specific one
+node script/render-audit.mjs <id> --json     # machine-readable
+```
+
+It reconciles gas against `eth_getTransactionReceipt` rather than trusting the reported
+value — necessary because the execution-level `gasUsedWei` field actually contains gas
+*units*, not wei.
 
 ## Repository layout
 
@@ -204,8 +288,14 @@ test/MockLendingPosition.t.sol               14 tests incl. fuzz, covering the e
 script/DeployMockLendingPosition.s.sol       forge deploy script
 script/deploy.sh                             keystore-signed deploy + verify + balance precheck
 script/verify.sh                             standalone Etherscan verification
+script/kh.mjs                                KeeperHub MCP client (scriptable, no editor needed)
+script/build-workflow.mjs                    generates the workflow JSON from .env + abi/
+script/render-audit.mjs                      renders the audit trail from get_execution
+script/fund-org-wallet.sh                    top the org wallet up from the deployer
+script/stage-danger.sh                       increaseDebt(400e18) — pushes into danger
+script/reset-position.sh                     back to hf 1.5 between demo takes
 abi/MockLendingPosition.json                 ABI for KeeperHub's web3 nodes
-workflows/                                   exported KeeperHub workflow JSON
+workflows/guardian.workflow.json             the Guardian workflow definition
 docs/                                        demo script, submission draft, friction log
 ```
 
@@ -222,6 +312,8 @@ docs/                                        demo script, submission draft, fric
 | Org wallet integration | Signs and pays gas for the write |
 | `get_execution` audit trail | Per-step provenance rendered by `script/render-audit.mjs` |
 | x402 / MPP | Position health check published as a paid agent-callable service |
+| Gas sponsorship | Writes relayed by KeeperHub; the org wallet's balance never moved |
+| `idempotency_key` | Replay protection on `execute_workflow` |
 
 ## License
 

@@ -1,6 +1,7 @@
 # DoraHacks submission — draft
 
-**You submit this yourself.** Placeholders marked `TBD` need the deployed address, tx hash,
+**You submit this yourself.** Only three placeholders remain: the GitHub URL, the demo video
+link, and team details. The contract, workflow and rescue transaction are live and filled in.
 and repo URL. Nothing here is submitted by the agent.
 
 ---
@@ -35,10 +36,23 @@ moment onchain state breaches its threshold:
 3. **`web3/read-contract`** re-reads `healthFactor()` fresh from the contract.
 4. **Condition node** evaluates `healthFactor < 1.2e18`.
 5. **`web3/write-contract`** sends `addCollateral(700e18)` — a real transaction, signed by
-   the KeeperHub org wallet.
-6. **Notification** posts the tx hash, old vs new health factor, and gas used.
+   KeeperHub's non-custodial Turnkey wallet and relayed with sponsored gas.
+6. **Notification** posts the tx hash, old vs new health factor, block, and explorer link.
 
-The result: health factor `1.071 → 1.571`, position rescued, no human in the loop.
+**This is done, not planned.** Execution `di14v9q8b75ebeg0q5t08`, all 8 nodes `success` in
+16.4 s:
+
+| | |
+|---|---|
+| Rescue transaction | [`0xca6f6b40…f999e68`](https://sepolia.etherscan.io/tx/0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68) — on-chain status `1 (success)`, block `11380354` |
+| Health factor | `1.0714` → **`1.5714`**, recovered above the 1.2 threshold |
+| Collateral | `1500e18` → `2200e18` |
+| Gas | `80274` units @ 1.087 gwei = `0.00008725 ETH` |
+
+The inverse case is verified too: execution `m5d7l2dihya5wx6xg69so` ran the same workflow
+against a healthy position — `condition: false`, `transactionHashes: []`, completed in 599 ms
+having spent nothing. "Do not act" is a first-class outcome, recorded as a decision rather
+than an error.
 
 ### The design decision we're proudest of
 
@@ -54,6 +68,18 @@ lock. Events are treated as *hints that something changed*; the chain is the sou
 Any agent authorized to spend money needs this property, and it's the difference between a
 demo and something you'd actually point at a real position.
 
+### Gas sponsorship changes how you verify — and we handle it
+
+KeeperHub relayed the rescue (`sponsored: true`), so on Etherscan the transaction's `from` is
+a KeeperHub relayer and its `to` is a KeeperHub relay wrapper — **not** the position contract.
+The org wallet's balance never moved. A naive `tx.to == positionAddress` check would conclude
+the rescue never happened.
+
+Guardian verifies via the `executedCall` frame, which recovers the real invocation by tracing
+the transaction (`addCollateral(uint256)`, `amount: 700000000000000000000`, `reverted: false`,
+target `0x675c1eced…`), and the audit renderer flags the sponsorship explicitly so a reviewer
+is never misled. This behaviour is undocumented; we found it by reading the receipt.
+
 ### Auditability
 
 When an agent can spend on your behalf, "it worked" is not good enough — you need to see
@@ -61,10 +87,23 @@ When an agent can spend on your behalf, "it worked" is not good enough — you n
 `get_execution`: trigger → value read → condition outcome → transaction submitted → gas used
 → resulting health factor → timestamps.
 
-Documented failure handling: threshold not breached → deliberate logged skip, zero gas; gas
-spike → retry with backoff instead of overpaying a temporary spike; failed or dropped tx →
-retry after a fresh state read, so an already-landed rescue is never duplicated; missed event
-→ schedule backstop; org wallet out of gas → fails loudly to a human.
+Failure handling, with honest status labels rather than blanket claims:
+
+| Failure | Response | Status |
+|---|---|---|
+| Threshold not breached | Condition false → skip, zero gas | **Verified** (`m5d7l2di…`) |
+| Position in danger | `addCollateral` lands, health factor recovers | **Verified** (`di14v9q8…`) |
+| Missed / lagged event | Schedule trigger backstops the event trigger | **Verified** — both fire |
+| Duplicate / reorged event | Fresh read → healthy position → skip | **Verified** by the skip run |
+| Duplicate execution request | `idempotency_key` returns the original result for 24 h | **Used** on the rescue run |
+| Gas spike | KeeperHub retries with backoff | Documented — not reproducible on demand; Sepolia held ~1.1 gwei throughout |
+| Reverted / dropped tx | Retry after re-reading state, so a landed rescue isn't duplicated | By construction |
+
+One deliberate scope limit worth stating: reporting true `gasUsed` inside the workflow needs
+an HTTP call to `eth_getTransactionReceipt`, and the `HTTP Request` action is gated behind
+KeeperHub's paid Pro plan (`402 upgrade_required`). Rather than pay, Guardian reports gas in
+its audit renderer, which reads the receipt over RPC — and reconciles it against the value
+KeeperHub reported.
 
 ### Not coupled to the mock
 
@@ -94,10 +133,12 @@ Ethereum Sepolia (chain id **11155111**)
 |---|---|
 | GitHub | TBD |
 | Contract (Etherscan, verified) | https://sepolia.etherscan.io/address/0x675c1eced58e4f20f5d4ff49823a42055206abf8#code |
-| Guardian's rescue transaction | TBD — Phase 2 |
+| **Guardian's rescue transaction** | https://sepolia.etherscan.io/tx/0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68 |
 | Demo video | TBD |
 
 Contract address: `0x675C1ecEd58e4f20f5d4FF49823a42055206abf8`
+Rescue tx hash:  `0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68`
+Workflow ID:     `9g9l8cvag0dictvllfvtw`
 
 ## Team
 
@@ -105,9 +146,26 @@ TBD
 
 ## Onboarding UX bounty
 
-`docs/ONBOARDING_FRICTION.md` documents the friction hit while getting to a first
-transaction, each entry with a concrete suggested fix. The headline finding: `claude mcp add`
-reports success while the server remains unusable until an interactive browser OAuth — which
-cannot run in the headless environments agents actually deploy into. Suggested fix: surface
-the unauthorized state in `mcp add` output, and support an API-key path so a human can
-provision once and let the agent run unattended.
+`docs/ONBOARDING_FRICTION.md` documents **11 findings**, every one reproduced first-hand from
+a cold start through to a landed transaction, each with exact error text and a concrete
+suggested fix. The three that cost the most:
+
+1. **A Condition node that can never evaluate still passes `validate_workflow`
+   (`valid: true`, `deepCheck: true`).** It failed only at execution, and took three runs to
+   fix. Had the position been in danger on run 1, discovering it would have cost a real
+   transaction — which is exactly what pre-flight validation should prevent. All the
+   information needed to catch it statically is already present at validation time.
+2. **`list_action_schemas` states the opposite of what the validator enforces.** Its tips say
+   `chainId` is canonical and `network` deprecated; the API rejects `chainId` and requires
+   `network`. Building against the documented guidance produces a guaranteed 422.
+3. **A failed OAuth exchange is persisted as an apparent success** — a credential entry with
+   an empty `accessToken`, surfaced as a generic "needs authentication" indistinguishable
+   from never having tried.
+
+Also: KeeperHub's own seeded sample workflow contains a field (`useKeeperHubApiKey`) that the
+API rejects as unknown — the example is not creatable through the API that created it.
+
+The log credits what works too: `create_workflow`'s errors are genuinely excellent
+(machine-readable `code`, exact `parameterPath`, received value), and the runtime Condition
+error told us the precise fix. The pattern is clear — KeeperHub's *runtime* diagnostics are
+strong, while its *pre-flight* diagnostics and docs lag behind them.

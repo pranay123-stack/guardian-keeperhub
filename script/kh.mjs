@@ -21,9 +21,10 @@
  *   node script/kh.mjs call list_action_schemas '{}'
  *   node script/kh.mjs call get_execution '{"executionId":"..."}'
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const MCP_URL = process.env.KEEPERHUB_MCP_URL ?? 'https://app.keeperhub.com/mcp';
 
@@ -197,8 +198,14 @@ async function main() {
   process.exit(2);
 }
 
-main().catch((e) => {
-  console.error(`ERROR: ${e.message}`);
-  process.exit(1);
-});
+// Only act as a CLI when run directly — this module is also imported by
+// render-audit.mjs, which must not trigger the argv parsing above.
+const isEntry = process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+if (isEntry) {
+  main().catch((e) => {
+    console.error(`ERROR: ${e.message}`);
+    process.exit(1);
+  });
+}
+
 export { KeeperHub, loadToken };

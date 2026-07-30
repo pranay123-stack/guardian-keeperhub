@@ -197,6 +197,94 @@ warnings, which is the real cost.
 **Suggested fix.** Either derive `workflowType` from the node set at save time, or expose it
 on `update_workflow`.
 
+## 9. A Condition node that can never evaluate still passes `validate_workflow`
+
+**Severity: high — this is the one that would have burned a real transaction.**
+
+`list_action_schemas` documents the visual builder under `optionalFields.conditionConfig`,
+while KeeperHub's own seeded sample puts `group` at the top level of `config` alongside a
+hand-written `condition` string (see #7). Following the sample produced a workflow that
+`create_workflow` accepted and that `validate_workflow` with `deepCheck: true` reported as:
+
+```json
+{ "ok": true, "result": { "valid": true, "nodeCount": 8 } }
+```
+
+At execution it failed unconditionally:
+
+```
+Unresolved template reference(s): {{@step-1:Read Health Factor.result}}
+(Reference left in rendered config; resolver did not match.)
+```
+
+step-1 had already succeeded with output `{"result":"1500000000000000000","success":true}`
+and the label matched exactly. It took **three runs** to land on the working combination:
+
+| Attempt | Config | Result |
+|---|---|---|
+| 1 | top-level `group` + hand-written `condition`, long-form refs | `group` ignored; pre-write resolver failed; step-2 never ran |
+| 2 | same, short `{{nodeId.field}}` refs | identical failure |
+| 3 | `conditionConfig: { group }` + long-form `{{@nodeId:Label.field}}` refs | **works** |
+
+So: supply `conditionConfig`, let KeeperHub generate the expression, and use long-form refs
+inside it. Do not hand-write `condition`.
+
+A workflow whose branch can never be evaluated is precisely what pre-flight validation
+exists to catch — and this one is a *financial* branch. Had the position been in danger for
+that first run, the failure would have cost a transaction to discover.
+
+**Suggested fix.** Make `validate_workflow` resolve every template reference in every
+Condition against the upstream node graph and its declared `outputFields`. All the
+information needed is already present statically. Credit where due: attempt 3's runtime
+error was excellent — it named the offending reference *and* told me the expected format
+("Use stored format `{{@nodeId:Label.field}}`"). That message in `validate_workflow` would
+have saved all three runs.
+
+## 10. Gas sponsorship is undocumented and silently breaks naive verification
+
+**Severity: medium-high — it makes a successful transaction look like it went to the wrong place.**
+
+`web3/write-contract` returned `sponsored: true`. KeeperHub relayed the transaction, so on
+Etherscan the rescue looks like this:
+
+```
+from  0x809D8252aa4f9b8F7D9bE7213855b289fe7D0444   ← KeeperHub relayer EOA (nonce 5047)
+to    0x5aF5194B4b0909eB978e3Cf1e25333852277f07D   ← KeeperHub relay wrapper (3963 bytes)
+```
+
+Neither is the org wallet, and neither is the target contract. The org wallet's balance did
+not move at all. Nothing in `list_action_schemas`, the wallet integration docs, or
+`get_wallet_integration`'s response mentions that writes may be relayed or that gas may be
+sponsored — it was discovered by reading the receipt after the fact.
+
+The practical consequence: any verification of the form `tx.to == myContract` reports that
+the action never happened. The correct check is the `executedCall` frame, which recovers the
+real invocation by tracing the transaction, and which *is* documented — but its importance
+isn't, because sponsorship isn't.
+
+A secondary effect: this made an entire funding step unnecessary. Effort went into funding
+the org wallet on the documented assumption that it pays for writes. It never spent anything.
+
+**Suggested fix.** State plainly in the wallet-integration docs that writes may be
+gas-sponsored on the free tier, and surface it on `get_wallet_integration` (e.g.
+`gasSponsorship: "enabled"`). Then note in the `web3/write-contract` docs that
+`executedCall` — not `tx.to` — is the correct basis for verification.
+
+## 11. `gasUsedWei` reports gas units, not wei
+
+**Severity: low — but it's a money field, and off by ~9 orders of magnitude.**
+
+The execution record returns `"gasUsedWei": "80274"`. That is the gas *unit* count
+(confirmed identical to `eth_getTransactionReceipt.gasUsed`), not wei. Actual cost was
+`80274 × 1086962115 wei ≈ 0.0000873 ETH`.
+
+The per-node output gets this right — it exposes both `gasUsedUnits` and
+`effectiveGasPrice`. Only the execution-level field is mislabeled, and a caller trusting the
+name would report cost wrong by a factor of ~10⁹.
+
+**Suggested fix.** Rename to `gasUsedUnits` for consistency with the node output, or populate
+it with actual wei (`gasUsed × effectiveGasPrice`).
+
 ---
 
 ## What went well
@@ -217,7 +305,20 @@ Worth stating plainly, since a friction log skews negative:
 
 ## Suggested PR
 
-The cheapest high-impact fix is #2 plus #3: one flag in the connect-agent docs
-(`--scope user`) and one corrected tip in `list_action_schemas`. Both are small, both are
-purely documentation, and together they remove the two failures most likely to stop a new
-builder before their first transaction.
+Ranked by (impact ÷ effort), the four cheapest fixes that would have saved this build the
+most time — all four are documentation or a one-line schema addition:
+
+1. **#2** — change the connect-agent snippet to `claude mcp add --scope user …`. One flag.
+   Stops the server silently vanishing when a builder `cd`s into their own project.
+2. **#3** — delete the `chainId is the canonical field` tip, or make the API accept it.
+   Right now the documented guidance produces a guaranteed 422.
+3. **#10** — one sentence that writes may be gas-sponsored, plus `gasSponsorship` on
+   `get_wallet_integration`. Prevents concluding a successful rescue never happened.
+4. **#5** — add `requiredPlan` to each action in `list_action_schemas`, mirroring the
+   `status` field chains already have. Lets an agent design within its entitlements instead
+   of discovering them by 402.
+
+The highest-value *engineering* fix is **#9**: have `validate_workflow` statically resolve
+template references in Condition nodes. Everything needed is already available at validation
+time, and it is the difference between catching a dead branch for free and catching it with a
+financial transaction.
