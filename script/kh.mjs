@@ -8,9 +8,10 @@
  *   2. It powers script/render-audit.mjs, which renders Guardian's audit trail
  *      straight from get_execution.
  *
- * Auth reuses the OAuth token that Claude Code already stored, so there is no
- * second credential to manage and nothing secret in this repo. Override with
- * KEEPERHUB_TOKEN to run in an environment Claude Code never touched.
+ * Auth bootstraps from the OAuth token Claude Code already stored, then maintains
+ * its own rotating token in ~/.keeperhub/kh-cli-token.json — KeeperHub rotates
+ * refresh tokens, so refreshing against Claude's copy would invalidate it. Nothing
+ * secret lives in this repo. Override with KEEPERHUB_TOKEN for a clean environment.
  *
  * Usage:
  *   node script/kh.mjs list-tools
@@ -21,15 +22,16 @@
  *   node script/kh.mjs call list_action_schemas '{}'
  *   node script/kh.mjs call get_execution '{"executionId":"..."}'
  */
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const MCP_URL = process.env.KEEPERHUB_MCP_URL ?? 'https://app.keeperhub.com/mcp';
 
-function loadToken() {
-  if (process.env.KEEPERHUB_TOKEN) return process.env.KEEPERHUB_TOKEN;
+const TOKEN_ENDPOINT = process.env.KEEPERHUB_TOKEN_ENDPOINT ?? 'https://app.keeperhub.com/api/oauth/token';
+
+function readStoredEntry() {
   const path = join(homedir(), '.claude', '.credentials.json');
   let creds;
   try {
@@ -41,15 +43,121 @@ function loadToken() {
     );
   }
   const entry = Object.entries(creds.mcpOAuth ?? {}).find(([k]) => /keeperhub/i.test(k));
-  const token = entry?.[1]?.accessToken;
-  if (!token) {
-    throw new Error('No KeeperHub OAuth token found. Run /mcp (or /keeperhub:login) and authenticate.');
+  if (!entry) {
+    throw new Error('No KeeperHub OAuth entry found. Run /mcp (or /keeperhub:login) and authenticate.');
   }
-  const expiresAt = entry[1].expiresAt;
-  if (expiresAt && Date.now() > expiresAt) {
-    throw new Error(`KeeperHub token expired at ${new Date(expiresAt).toISOString()}. Re-authenticate via /mcp.`);
+  return entry[1];
+}
+
+// Our own token cache, deliberately NOT ~/.claude/.credentials.json.
+//
+// Two reasons this file exists:
+//   1. That file holds the user's Claude credentials; a scripted tool has no
+//      business rewriting it.
+//   2. KeeperHub ROTATES refresh tokens — each refresh consumes the old one and
+//      issues a replacement. So refreshing "read-only" against Claude's copy
+//      silently invalidates it and breaks Claude Code's own MCP connection. We
+//      therefore bootstrap from Claude's credentials ONCE, then maintain our own
+//      access/refresh pair here and never touch theirs again.
+const CACHE_PATH = join(homedir(), '.keeperhub', 'kh-cli-token.json');
+
+function readCache() {
+  try {
+    return JSON.parse(readFileSync(CACHE_PATH, 'utf8'));
+  } catch {
+    return null;
   }
-  return token;
+}
+
+function writeCache(tok) {
+  try {
+    mkdirSync(dirname(CACHE_PATH), { recursive: true });
+    writeFileSync(CACHE_PATH, JSON.stringify(tok, null, 2) + '\n', { mode: 0o600 });
+  } catch (e) {
+    // Non-fatal: we still have a usable in-memory token for this run.
+    console.error(`WARN: could not persist token cache (${e.message})`);
+  }
+}
+
+const isFresh = (t) => t?.accessToken && t.expiresAt && Date.now() < Number(t.expiresAt) - 30_000;
+
+/** Exchange a refresh token for a new pair. The response's refresh token replaces the old one. */
+async function refreshAccessToken(refreshToken, clientId) {
+  const res = await fetch(TOKEN_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      ...(clientId ? { client_id: clientId } : {}),
+    }),
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`token refresh rejected (HTTP ${res.status}): ${text.slice(0, 200)}`);
+  }
+  let json;
+  try { json = JSON.parse(text); } catch { throw new Error(`token refresh returned non-JSON: ${text.slice(0, 160)}`); }
+  if (!json.access_token) throw new Error(`token refresh returned no access_token: ${text.slice(0, 160)}`);
+  return {
+    accessToken: json.access_token,
+    // Rotation: keep the NEW refresh token, falling back to the old one if the
+    // server did not rotate.
+    refreshToken: json.refresh_token ?? refreshToken,
+    expiresAt: Date.now() + (Number(json.expires_in ?? 3600) * 1000),
+    clientId,
+  };
+}
+
+const REAUTH_HINT =
+  'Re-authenticate once: run `claude` then `/mcp` -> keeperhub -> Authenticate ' +
+  '(or `/keeperhub:login`). This CLI then keeps its own rotating token in ' +
+  `${CACHE_PATH} and will not disturb Claude Code's credentials again.`;
+
+/** Returns a usable access token, refreshing and persisting transparently. */
+async function loadToken() {
+  if (process.env.KEEPERHUB_TOKEN) return process.env.KEEPERHUB_TOKEN;
+
+  // 1. Our cache, still valid.
+  const cached = readCache();
+  if (isFresh(cached)) return cached.accessToken;
+
+  // 2. Our cache, expired but refreshable.
+  if (cached?.refreshToken) {
+    try {
+      const tok = await refreshAccessToken(cached.refreshToken, cached.clientId);
+      writeCache(tok);
+      return tok.accessToken;
+    } catch (e) {
+      console.error(`WARN: cached refresh failed (${e.message}); falling back to Claude Code credentials.`);
+    }
+  }
+
+  // 3. Bootstrap from Claude Code's stored credentials.
+  const entry = readStoredEntry();
+  if (!entry.accessToken && !entry.refreshToken) {
+    throw new Error(`KeeperHub OAuth entry holds no tokens — a failed exchange. ${REAUTH_HINT}`);
+  }
+  if (isFresh({ accessToken: entry.accessToken, expiresAt: entry.expiresAt })) {
+    // Adopt it without refreshing, so their refresh token stays unconsumed.
+    writeCache({
+      accessToken: entry.accessToken,
+      refreshToken: entry.refreshToken,
+      expiresAt: Number(entry.expiresAt),
+      clientId: entry.clientId,
+    });
+    return entry.accessToken;
+  }
+  if (!entry.refreshToken) {
+    throw new Error(`KeeperHub access token expired and no refresh token available. ${REAUTH_HINT}`);
+  }
+  try {
+    const tok = await refreshAccessToken(entry.refreshToken, entry.clientId);
+    writeCache(tok);
+    return tok.accessToken;
+  } catch (e) {
+    throw new Error(`${e.message}\n${REAUTH_HINT}`);
+  }
 }
 
 /** The server may answer either application/json or an SSE stream; accept both. */
@@ -166,7 +274,7 @@ function unwrap(result) {
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
-  const kh = new KeeperHub(loadToken());
+  const kh = new KeeperHub(await loadToken());
   await kh.connect();
 
   if (cmd === 'list-tools') {

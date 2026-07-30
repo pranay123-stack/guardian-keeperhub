@@ -89,7 +89,7 @@ async function main() {
   const asJson = args.includes('--json');
   let executionId = args.find((a) => !a.startsWith('--'));
 
-  const kh = new KeeperHub(loadToken());
+  const kh = new KeeperHub(await loadToken());
   await kh.connect();
 
   if (!executionId) {
