@@ -142,11 +142,12 @@ cp .env.example .env
 # set SEPOLIA_RPC_URL and ETHERSCAN_API_KEY
 ```
 
-**2 — Create and fund a deployer.**
+**2 — Create and fund a deployer.** Generates a fresh key directly into an encrypted
+keystore — the private key is never printed or pasted.
 
 ```bash
-cast wallet import guardian-deployer --interactive   # paste key once; stored encrypted
-cast wallet address --account guardian-deployer      # fund with Sepolia ETH
+cast wallet new ~/.foundry/keystores guardian-deployer   # prints the address only
+cast wallet address --account guardian-deployer          # fund this with Sepolia ETH
 ```
 
 **3 — Deploy + verify.** Refuses to run on a zero balance rather than wasting an attempt.

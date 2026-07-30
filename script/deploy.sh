@@ -4,8 +4,11 @@
 # Signing uses an encrypted Foundry keystore account, so the private key is only
 # ever decrypted in-memory by forge after you type the password interactively.
 #
-#   one-time:  cast wallet import guardian-deployer --interactive
+#   one-time:  cast wallet new ~/.foundry/keystores guardian-deployer
 #   then:      ./script/deploy.sh
+#
+# You will be prompted for the keystore password twice: once to derive the
+# deployer address for the balance precheck, once by forge to sign.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
