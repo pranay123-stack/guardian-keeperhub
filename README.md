@@ -417,7 +417,10 @@ workflows/healthcheck.workflow.json          the paid read-only health-check ser
 workflows/healthcheck.listing.json           its marketplace listing metadata
 workflows/x402-challenge.json                the verbatim x402 v2 challenge
 script/build-healthcheck-workflow.mjs        generates the health-check workflow + listing
-docs/                                        demo script, submission draft, friction log
+docs/KEEPERHUB_FEEDBACK.md                   platform feedback: scheduler + execution visibility
+docs/ONBOARDING_FRICTION.md                  full build log, 17 findings
+docs/DEMO_VIDEO_SCRIPT.md                    timed 2:30 demo script
+docs/DORAHACKS_SUBMISSION.md                 submission draft
 ```
 
 ## KeeperHub surfaces used
