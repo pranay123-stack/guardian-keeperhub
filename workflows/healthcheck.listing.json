@@ -1,0 +1,26 @@
+{
+  "slug": "position-health-check",
+  "category": "defi",
+  "chain": "11155111",
+  "workflowType": "read",
+  "priceUsdcPerCall": "0.02",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "positionAddress": {
+        "type": "string",
+        "description": "Address of the MockLendingPosition to inspect on Sepolia (0x...).",
+        "default": "0x675C1ecEd58e4f20f5d4FF49823a42055206abf8"
+      }
+    },
+    "required": [
+      "positionAddress"
+    ]
+  },
+  "outputMapping": {
+    "healthFactor": "{{@step-1:Read Health Factor.result}}",
+    "isInDanger": "{{@step-2:Read In Danger.result}}",
+    "collateral": "{{@step-3:Read Collateral.result}}",
+    "debt": "{{@step-4:Read Debt.result}}"
+  }
+}

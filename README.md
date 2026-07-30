@@ -280,6 +280,91 @@ It reconciles gas against `eth_getTransactionReceipt` rather than trusting the r
 value — necessary because the execution-level `gasUsedWei` field actually contains gas
 *units*, not wei.
 
+## Paid marketplace listing (x402)
+
+Guardian protects one position. The *diagnosis* is published as a service any other agent can
+buy per call — read-only, so it spends no gas, which is what makes a per-call price honest.
+
+| | |
+|---|---|
+| Slug | [`position-health-check`](https://app.keeperhub.com) |
+| Workflow ID | `b4d23rawuyf6hj1nmgb8a` |
+| Type | `read` (auto-derived — no write nodes) |
+| Price | **$0.02 USDC / call** |
+| Category / chain | `defi` / `11155111` |
+| Inputs | `{ positionAddress: string }` |
+| Declared outputs | `{ healthFactor, isInDanger, collateral, debt }` |
+
+Built by [`script/build-healthcheck-workflow.mjs`](script/build-healthcheck-workflow.mjs);
+definition and listing metadata are committed under `workflows/`.
+
+### Discovery
+
+```bash
+node script/kh.mjs call search_workflows '{"sort":"recent"}'
+# → position-health-check  $0.02  read      (first of 83 listings)
+node script/kh.mjs call get_workflow_listing '{"slug":"position-health-check"}'   # public, no auth
+```
+
+### The x402 challenge
+
+Calling a paid listing returns a 402 with a full x402 v2 challenge — captured verbatim in
+[`workflows/x402-challenge.json`](workflows/x402-challenge.json):
+
+```json
+{ "scheme": "exact",
+  "network": "eip155:8453",
+  "asset":   "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "amount":  "20000",
+  "payTo":   "0xb68385296fb45ae10ff51138331c1e5339d27b18",
+  "maxTimeoutSeconds": 300,
+  "extra": { "name": "USD Coin", "version": "2" } }
+```
+
+`call_workflow` deliberately does **not** auto-pay; it hands back the challenge with concrete
+next steps. Settlement is `@keeperhub/wallet`'s `paymentSigner.fetch(url, { paymentHint:
+'x402' })`.
+
+**Note the settlement network: `eip155:8453` is Base mainnet, and the asset is real USDC** —
+even though the workflow itself reads Sepolia. A tiny price is still real money, so budget for
+it deliberately.
+
+### Agentic wallet
+
+```bash
+npx -p @keeperhub/wallet keeperhub-wallet skill install
+npx -p @keeperhub/wallet keeperhub-wallet add
+```
+
+| | |
+|---|---|
+| subOrgId | `d45bf68b-e9cb-4fa3-ac25-28c30d2950c6` |
+| Address | `0xC5E688437aE98A213e9A24120208ac7B0fB083E2` |
+| Config | `~/.keeperhub/wallet.json` |
+
+To settle a call it needs ≥ `0.02` USDC on Base mainnet. The `exact` scheme with
+`extra.version: "2"` signs an EIP-3009 authorisation, so the payer needs USDC but not ETH for
+gas.
+
+### Invocation verified
+
+The full discover → call → result loop is confirmed working. The listing was temporarily
+repriced to `0`, invoked, then restored to `$0.02`:
+
+```json
+{ "executionId": "6jlqnhfjcp8psnssnrosh", "status": "success",
+  "output": { "result": "1400000000000000000000", "success": true } }
+```
+
+Two things that response reveals:
+
+- **`outputMapping` is stored but not applied.** The listing declares four named outputs;
+  `call_workflow` returns only the terminal node's raw value. Here `result` is *debt* — a
+  caller parsing it as the health factor would read a wildly healthy position. Documented as
+  finding #12.
+- **ERC-8004 reputation is wired in.** The response carries a `feedback` prompt pointing at
+  the ReputationRegistry (agent id `31875`), so callers can rate a workflow on-chain.
+
 ## Repository layout
 
 ```
@@ -296,6 +381,10 @@ script/stage-danger.sh                       increaseDebt(400e18) — pushes int
 script/reset-position.sh                     back to hf 1.5 between demo takes
 abi/MockLendingPosition.json                 ABI for KeeperHub's web3 nodes
 workflows/guardian.workflow.json             the Guardian workflow definition
+workflows/healthcheck.workflow.json          the paid read-only health-check service
+workflows/healthcheck.listing.json           its marketplace listing metadata
+workflows/x402-challenge.json                the verbatim x402 v2 challenge
+script/build-healthcheck-workflow.mjs        generates the health-check workflow + listing
 docs/                                        demo script, submission draft, friction log
 ```
 

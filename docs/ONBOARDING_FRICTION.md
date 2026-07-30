@@ -4,7 +4,8 @@ Written while building Guardian, in the order the friction was hit, from a cold 
 (no account) to a validated workflow. Aimed at the Onboarding UX bounty.
 
 Every entry below is **reproduced first-hand**, with the exact error text and a concrete
-suggested fix. Ranked by how much time each cost.
+suggested fix. Entries 1–11 cover the core agent (cold start → landed Sepolia transaction);
+12–14 cover the paid x402 marketplace side.
 
 ---
 
@@ -284,6 +285,84 @@ name would report cost wrong by a factor of ~10⁹.
 
 **Suggested fix.** Rename to `gasUsedUnits` for consistency with the node output, or populate
 it with actual wei (`gasUsed × effectiveGasPrice`).
+
+## 12. `call_workflow` ignores the listing's `outputMapping`
+
+**Severity: medium-high — it breaks the contract the marketplace advertises.**
+
+`list_workflow` accepts an `outputMapping`, and `get_workflow_listing` confirms it is stored
+faithfully:
+
+```json
+{ "healthFactor": "{{@step-1:Read Health Factor.result}}",
+  "isInDanger":   "{{@step-2:Read In Danger.result}}",
+  "collateral":   "{{@step-3:Read Collateral.result}}",
+  "debt":         "{{@step-4:Read Debt.result}}" }
+```
+
+`search_workflows`' own description says it "Returns slug, description, inputSchema, and
+price" so agents can learn the contract. But `call_workflow` returns only the **terminal
+node's raw output**:
+
+```json
+{ "executionId": "6jlqnhfjcp8psnssnrosh", "status": "success",
+  "output": { "result": "1400000000000000000000", "success": true, "addressLink": "..." } }
+```
+
+That `result` is `debt` — the last node in the chain — with no indication of which field it
+is. The three other declared outputs are simply absent. A calling agent that reads
+`outputMapping` and expects `{healthFactor, isInDanger, collateral, debt}` gets one unlabelled
+number.
+
+Worse, it is *silently* wrong: a caller parsing `output.result` as the health factor would
+read `1400000000000000000000` and conclude the position is enormously healthy, when that
+figure is actually its debt.
+
+**Suggested fix.** Apply `outputMapping` when building the `call_workflow` response. If it is
+intentionally advisory-only, remove it from `list_workflow`'s input — a stored-but-unused
+schema field is worse than none, because agents will build against it.
+
+## 13. `call_workflow` returns 503 "owner has disabled this workflow" for a listed workflow
+
+**Severity: low — one-line fix, but the message misdirects.**
+
+`create_workflow` defaults to `enabled: false` (correct and documented). `list_workflow` then
+happily publishes it, `search_workflows` returns it, and `get_workflow_listing` shows
+`isListed: true` with a price. Only on invocation:
+
+```
+503 Service Unavailable
+{"error":"Workflow temporarily unavailable",
+ "message":"The workflow owner has disabled this workflow."}
+```
+
+"Temporarily unavailable" and "the owner has disabled this" read like an outage or a
+deliberate takedown, not "you never enabled it after creating it". Nothing in
+`list_workflow`'s description mentions `enabled` as a prerequisite for publishing.
+
+**Suggested fix.** Refuse to list a disabled workflow (or auto-enable read-only Manual-trigger
+listings), and make the message say `enabled: false — call update_workflow with enabled: true`.
+
+## 14. Free-text `search_workflows` misses obvious matches
+
+**Severity: low.**
+
+The parameter is documented as a "Natural-language search query", but it behaves like a strict
+all-terms match:
+
+| query | results |
+|---|---|
+| `lending position health factor liquidation risk` | **0** |
+| `position health check` | 1 ✓ |
+| `health` | 10 |
+| `liquidation` | 6 |
+
+The listing that scores 0 is titled "Position Health Check" and described as a
+"liquidation-risk check". An agent phrasing a genuine natural-language need finds nothing,
+while a two-word keyword works.
+
+**Suggested fix.** Either relax to OR/BM25-style ranking, or relabel the parameter as a
+keyword search so agents phrase queries accordingly.
 
 ---
 

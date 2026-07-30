@@ -1,0 +1,58 @@
+{
+  "x402Version": 2,
+  "error": "Payment required",
+  "resource": {
+    "url": "https://app.keeperhub.com/api/mcp/workflows/position-health-check/call",
+    "description": "Pay to run workflow: Position Health Check",
+    "mimeType": "application/json"
+  },
+  "accepts": [
+    {
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "amount": "20000",
+      "payTo": "0xb68385296fb45ae10ff51138331c1e5339d27b18",
+      "maxTimeoutSeconds": 300,
+      "extra": {
+        "name": "USD Coin",
+        "version": "2"
+      }
+    }
+  ],
+  "extensions": {
+    "bazaar": {
+      "discoverable": true,
+      "category": "defi",
+      "schema": {
+        "properties": {
+          "input": {
+            "properties": {
+              "body": {
+                "type": "object",
+                "required": [
+                  "positionAddress"
+                ],
+                "properties": {
+                  "positionAddress": {
+                    "type": "string",
+                    "default": "0x675C1ecEd58e4f20f5d4FF49823a42055206abf8",
+                    "description": "Address of the MockLendingPosition to inspect on Sepolia (0x...)."
+                  }
+                }
+              }
+            }
+          },
+          "output": {
+            "properties": {
+              "example": {
+                "executionId": "exec_abc123",
+                "status": "running"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
