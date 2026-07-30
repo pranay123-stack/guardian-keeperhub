@@ -434,7 +434,8 @@ workflows/x402-challenge.json                the verbatim x402 v2 challenge
 script/build-healthcheck-workflow.mjs        generates the health-check workflow + listing
 docs/KEEPERHUB_FEEDBACK.md                   platform feedback: scheduler + execution visibility
 docs/ONBOARDING_FRICTION.md                  full build log, 17 findings
-docs/DEMO_VIDEO_SCRIPT.md                    timed 2:30 demo script
+docs/DEMO_VIDEO_SCRIPT.md                    proof-led 4:00 demo script
+docs/DEMO_VIDEO_SCRIPT_SHORT.md              conservative 2:30 cut
 docs/DORAHACKS_SUBMISSION.md                 submission draft
 ```
 
