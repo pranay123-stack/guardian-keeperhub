@@ -1,7 +1,10 @@
 # DoraHacks submission — draft
 
-**You submit this yourself.** Only three placeholders remain: the GitHub URL, the demo video
-link, and team details. The contract, workflow and rescue transaction are live and filled in.
+**You submit this yourself.** Two placeholders remain: the demo video link and team details.
+The contract, workflow, rescue transaction and repo URL are filled in.
+
+The GitHub URL assumes `gh repo create guardian-keeperhub` under `pranay123-stack`. If you
+name the repo differently, update the Links table below.
 and repo URL. Nothing here is submitted by the agent.
 
 ---
@@ -203,7 +206,7 @@ Ethereum Sepolia (chain id **11155111**)
 
 | | |
 |---|---|
-| GitHub | TBD |
+| GitHub | https://github.com/pranay123-stack/guardian-keeperhub |
 | Contract (Etherscan, verified) | https://sepolia.etherscan.io/address/0x675c1eced58e4f20f5d4ff49823a42055206abf8#code |
 | **Guardian's rescue transaction** | https://sepolia.etherscan.io/tx/0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68 |
 | Demo video | TBD |
