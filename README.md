@@ -9,6 +9,21 @@ full audit trail for every decision it makes.
 
 No human in the loop. The position gets rescued while you sleep.
 
+## At a glance
+
+| | |
+|---|---|
+| **Rescue transaction** | [`0xca6f6b40…f999e68`](https://sepolia.etherscan.io/tx/0xca6f6b40630612ffe249fe06238f80cede4cde51b2e9823672dd2f130f999e68) — block `11380354`, status `1`, gas `80274` |
+| **Result** | health factor `1.0714` → `1.5714`, collateral `1500e18` → `2200e18` |
+| **Contract** | [`0x675C1ecEd…206abf8`](https://sepolia.etherscan.io/address/0x675c1eced58e4f20f5d4ff49823a42055206abf8#code) — verified, Sepolia |
+| **Autonomy** | Event trigger **proven firing unattended** ([how we proved it](#autonomy-measured)) |
+| **Paid listing** | `position-health-check` — live on the KeeperHub marketplace at $0.02 USDC/call |
+| **Tests** | 14 passing (incl. fuzz), `forge test`, no network required |
+| **Platform feedback** | [17 findings](docs/ONBOARDING_FRICTION.md) · [focused teardown](docs/KEEPERHUB_FEEDBACK.md) |
+
+Guardian never holds your keys. It holds a *policy*, and KeeperHub's non-custodial Turnkey
+wallet signs on its behalf.
+
 ---
 
 ## The problem
@@ -370,7 +385,7 @@ npx -p @keeperhub/wallet keeperhub-wallet add
 
 | | |
 |---|---|
-| subOrgId | `d45bf68b-e9cb-4fa3-ac25-28c30d2950c6` |
+| subOrgId | *(redacted — an account identifier, and yours will differ)* |
 | Address | `0xC5E688437aE98A213e9A24120208ac7B0fB083E2` |
 | Config | `~/.keeperhub/wallet.json` |
 
