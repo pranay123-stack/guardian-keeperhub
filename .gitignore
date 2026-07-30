@@ -1,4 +1,14 @@
 cache/
 out/
 broadcast/*/dry-run/
+
+# Secrets — never commit. .env is the only one that lives here, but the rest are
+# listed defensively in case a tool ever writes them into the repo root.
 .env
+.env.*
+!.env.example
+*.key
+*.pem
+wallet.json
+kh-cli-token.json
+keystore/
