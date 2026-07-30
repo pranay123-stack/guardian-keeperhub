@@ -78,18 +78,19 @@
         "status": "idle",
         "config": {
           "actionType": "Condition",
-          "condition": "{{@step-1:Read Health Factor.result}} < 1200000000000000000",
-          "group": {
-            "id": "group-danger",
-            "logic": "AND",
-            "rules": [
-              {
-                "id": "rule-hf-below-danger",
-                "leftOperand": "{{@step-1:Read Health Factor.result}}",
-                "operator": "<",
-                "rightOperand": "1200000000000000000"
-              }
-            ]
+          "conditionConfig": {
+            "group": {
+              "id": "group-danger",
+              "logic": "AND",
+              "rules": [
+                {
+                  "id": "rule-hf-below-danger",
+                  "leftOperand": "{{@step-1:Read Health Factor.result}}",
+                  "operator": "<",
+                  "rightOperand": "1200000000000000000"
+                }
+              ]
+            }
           }
         }
       }
