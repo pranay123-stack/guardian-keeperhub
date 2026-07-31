@@ -311,6 +311,29 @@ is undocumented, and `script/render-audit.mjs` calls it out explicitly for that 
 | Duplicate execution request | `execute_workflow` accepts an `idempotency_key`; replaying it within 24 h returns the original result instead of sending again | Used on the rescue run (`guardian-rescue-run-1`) |
 | Org wallet out of gas | Write fails loudly and surfaces in the notification | Not hit — sponsorship covered gas; wallet balance never moved |
 
+## Live dashboard
+
+A read-only web dashboard for watching Guardian work — built for the demo, but useful
+generally.
+
+```bash
+node script/ui-server.mjs      # -> http://localhost:8791
+```
+
+- **Health factor** as a hero number with a threshold meter (1.0 liquidation / 1.2 danger),
+  colour-coded and flashing green when it recovers
+- **Health factor over time**, polled every 2s, with both thresholds drawn in
+- **On-chain event log** — every `CollateralAdded`, `DebtIncreased` and `HealthCritical`,
+  with amounts, resulting health factor, actor and a link to each transaction
+
+State is read straight from the contract; the event feed comes from Etherscan (the public
+Sepolia RPC rejects archive log ranges). The server holds no private key, exposes no write
+path, and keeps the Etherscan key server-side, so it is safe to put on screen.
+
+Scroll the event log back to blocks `11380781–11380795` to see the six `+5e18` entries from
+the autonomy experiment — the agent acting six times, ~12 seconds apart, with nobody at the
+keyboard.
+
 ## Audit trail
 
 `script/render-audit.mjs` renders any execution from `get_execution` in the order a human
@@ -423,6 +446,8 @@ script/verify.sh                             standalone Etherscan verification
 script/kh.mjs                                KeeperHub MCP client (scriptable, no editor needed)
 script/build-workflow.mjs                    generates the workflow JSON from .env + abi/
 script/render-audit.mjs                      renders the audit trail from get_execution
+script/ui-server.mjs                         local read-only dashboard server
+ui/index.html                                the live dashboard
 script/fund-org-wallet.sh                    top the org wallet up from the deployer
 script/stage-danger.sh                       increaseDebt(400e18) — pushes into danger
 script/reset-position.sh                     back to hf 1.5 between demo takes

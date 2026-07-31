@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guardian — live position monitor</title>
+<style>
+  /* Palette roles. Series colour is categorical slot 1; SAFE/DANGER use the
+     reserved status palette, which always ships with an icon + label so state is
+     never carried by colour alone. */
+  :root {
+    color-scheme: dark;
+    --surface-0: #121211;
+    --surface-1: #1a1a19;
+    --surface-2: #232322;
+    --rule:      #33322f;
+    --text-1:    #ffffff;
+    --text-2:    #c3c2b7;
+    --text-3:    #8b8a80;
+    --series-1:  #3987e5;
+    --good:      #0ca30c;
+    --critical:  #d03b3b;
+    --warning:   #fab219;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--surface-0); color: var(--text-1);
+    font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 24px 56px; }
+
+  header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 26px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  .sub { color: var(--text-3); font-size: 13px; }
+  .live { margin-left: auto; display: flex; align-items: center; gap: 7px; color: var(--text-2); font-size: 12px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--good); animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1 } 50% { opacity: .25 } }
+
+  .grid { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 18px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--surface-1); border: 1px solid var(--rule);
+    border-radius: 12px; padding: 20px 22px;
+  }
+  .card h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .09em;
+    color: var(--text-3); margin: 0 0 16px; font-weight: 600;
+  }
+
+  /* Hero: the health factor is a single headline number, not a chart. */
+  .hero { display: flex; align-items: flex-end; gap: 18px; }
+  .hf {
+    font-family: var(--mono); font-size: 78px; line-height: .9;
+    letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+    transition: color .4s ease;
+  }
+  .hf.safe { color: var(--good); }
+  .hf.danger { color: var(--critical); }
+  .badge {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px;
+    border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .06em;
+    border: 1px solid currentColor; margin-bottom: 10px;
+  }
+  .badge.safe { color: var(--good); }
+  .badge.danger { color: var(--critical); }
+  .badge.acting { color: var(--warning); }
+
+  /* Threshold meter — position of HF against liquidation / danger lines. */
+  .meter { margin-top: 22px; }
+  .track {
+    position: relative; height: 12px; border-radius: 6px; overflow: hidden;
+    background: linear-gradient(90deg, var(--critical) 0%, var(--critical) 33%, var(--warning) 33%, var(--warning) 46%, var(--good) 46%, var(--good) 100%);
+    opacity: .28;
+  }
+  .meter-wrap { position: relative; }
+  .needle {
+    position: absolute; top: -7px; width: 3px; height: 26px; border-radius: 2px;
+    background: var(--text-1); box-shadow: 0 0 0 2px var(--surface-1);
+    transition: left .6s cubic-bezier(.4,0,.2,1);
+  }
+  .ticks { display: flex; justify-content: space-between; margin-top: 9px; font-size: 11px; color: var(--text-3); font-family: var(--mono); }
+  .tickmark { position: absolute; top: -4px; width: 2px; height: 20px; background: var(--text-3); opacity: .8; }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--rule); border-radius: 10px; overflow: hidden; margin-top: 22px; }
+  .stat { background: var(--surface-1); padding: 13px 15px; }
+  .stat .k { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); }
+  .stat .v { font-family: var(--mono); font-size: 17px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+  /* Sparkline of health factor over time. One series -> no legend needed. */
+  .chart { width: 100%; height: 132px; display: block; }
+  .chart-note { font-size: 11px; color: var(--text-3); margin-top: 8px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+    color: var(--text-3); font-weight: 600; padding: 0 10px 9px 0; border-bottom: 1px solid var(--rule);
+  }
+  td { padding: 9px 10px 9px 0; border-bottom: 1px solid var(--surface-2); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  tr:last-child td { border-bottom: none; }
+  .ev { display: inline-flex; align-items: center; gap: 6px; font-family: inherit; font-size: 12px; font-weight: 600; }
+  .ev.rescue { color: var(--good); }
+  .ev.critical { color: var(--critical); }
+  .ev.debt { color: var(--warning); }
+  a { color: var(--series-1); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .scroll { max-height: 340px; overflow-y: auto; overflow-x: auto; }
+
+  .flash { animation: flash 1.6s ease-out; }
+  @keyframes flash { 0% { background: rgba(12,163,12,.32) } 100% { background: transparent } }
+
+  .meta { display: flex; gap: 20px; flex-wrap: wrap; font-size: 12px; color: var(--text-3); margin-top: 20px; font-family: var(--mono); }
+  .err { color: var(--critical); font-size: 12px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Guardian</h1>
+    <span class="sub">autonomous liquidation protection · Sepolia</span>
+    <span class="live"><span class="dot" id="dot"></span><span id="livetext">connecting…</span></span>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Position health</h2>
+      <div class="hero">
+        <div>
+          <div class="badge safe" id="badge">● SAFE</div>
+          <div class="hf safe" id="hf">—</div>
+        </div>
+      </div>
+
+      <div class="meter">
+        <div class="meter-wrap">
+          <div class="track"></div>
+          <div class="tickmark" id="tick-liq"></div>
+          <div class="tickmark" id="tick-danger"></div>
+          <div class="needle" id="needle" style="left:0%"></div>
+        </div>
+        <div class="ticks"><span>1.00 liquidation</span><span>1.20 danger</span><span>2.00+</span></div>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="k">Collateral</div><div class="v" id="col">—</div></div>
+        <div class="stat"><div class="k">Debt</div><div class="v" id="debt">—</div></div>
+        <div class="stat"><div class="k">Block</div><div class="v" id="block">—</div></div>
+      </div>
+
+      <div class="meta">
+        <span>contract <a id="clink" target="_blank" rel="noopener">—</a></span>
+        <span>threshold 1.2e18</span>
+        <span>trigger HealthCritical</span>
+      </div>
+      <div class="err" id="err"></div>
+    </section>
+
+    <section class="card">
+      <h2>Health factor over time</h2>
+      <svg class="chart" id="chart" viewBox="0 0 560 132" preserveAspectRatio="none" role="img"
+           aria-label="Health factor over the current session, with danger and liquidation thresholds"></svg>
+      <div class="chart-note">Polled every 2s this session. Dashed lines mark the 1.2 danger threshold and 1.0 liquidation point.</div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:18px">
+    <h2>On-chain event log — every action, including Guardian's</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Event</th><th>Block</th><th>Amount</th><th>Health factor</th><th>Actor</th><th>Tx</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="6" style="color:var(--text-3)">loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+const E = (id) => document.getElementById(id);
+const ONE = 10n ** 18n;
+const DANGER = 12n * 10n ** 17n;
+const fmt = (v, dp = 4) => {
+  const n = BigInt(v), w = n / ONE;
+  return `${w}.${(n % ONE).toString().padStart(18, '0').slice(0, dp)}`;
+};
+const fmtBig = (v) => {
+  const n = BigInt(v) / ONE;
+  return n.toLocaleString('en-US');
+};
+// Map health factor onto the meter: 1.0 sits at 33%, 1.2 at 46%, 2.0+ at 100%.
+const pct = (hf) => {
+  const v = Number(BigInt(hf)) / 1e18;
+  if (v <= 1) return Math.max(0, 33 * v / 1);
+  if (v <= 1.2) return 33 + (v - 1) / 0.2 * 13;
+  return Math.min(100, 46 + (v - 1.2) / 0.8 * 54);
+};
+
+E('tick-liq').style.left = '33%';
+E('tick-danger').style.left = '46%';
+
+const series = [];
+let lastHF = null, lastEventCount = 0;
+
+function drawChart() {
+  const svg = E('chart'), W = 560, H = 132, pad = 6;
+  if (series.length < 2) { svg.innerHTML = '<text x="12" y="70" fill="#8b8a80" font-size="12">collecting…</text>'; return; }
+  const vals = series.map(s => s.v);
+  const lo = Math.min(...vals, 0.95), hi = Math.max(...vals, 1.3);
+  const y = (v) => H - pad - ((v - lo) / (hi - lo || 1)) * (H - pad * 2);
+  const x = (i) => (i / (series.length - 1)) * W;
+  const d = series.map((s, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(s.v).toFixed(1)}`).join(' ');
+  const line = (v, color, dash) =>
+    (v >= lo && v <= hi)
+      ? `<line x1="0" y1="${y(v).toFixed(1)}" x2="${W}" y2="${y(v).toFixed(1)}" stroke="${color}" stroke-width="1.5" stroke-dasharray="${dash}" opacity=".75"/>`
+      : '';
+  const last = series[series.length - 1];
+  svg.innerHTML =
+    line(1.2, 'var(--critical)', '5 4') +
+    line(1.0, 'var(--text-3)', '2 4') +
+    `<path d="${d}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` +
+    `<circle cx="${x(series.length - 1).toFixed(1)}" cy="${y(last.v).toFixed(1)}" r="4" fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2"/>`;
+}
+
+async function tick() {
+  try {
+    const s = await (await fetch('/api/state')).json();
+    if (s.error) throw new Error(s.error);
+    E('err').textContent = '';
+    const hf = BigInt(s.healthFactor);
+    const danger = hf < DANGER;
+
+    E('hf').textContent = fmt(hf);
+    E('hf').className = 'hf ' + (danger ? 'danger' : 'safe');
+    E('badge').className = 'badge ' + (danger ? 'danger' : 'safe');
+    E('badge').textContent = danger ? '▲ DANGER — below 1.20' : '● SAFE';
+
+    E('col').textContent = fmtBig(s.collateral);
+    E('debt').textContent = fmtBig(s.debt);
+    E('block').textContent = s.block.toLocaleString('en-US');
+    E('needle').style.left = pct(hf) + '%';
+
+    const link = E('clink');
+    link.textContent = s.position.slice(0, 10) + '…' + s.position.slice(-6);
+    link.href = `https://sepolia.etherscan.io/address/${s.position}`;
+
+    E('livetext').textContent = 'live · block ' + s.block.toLocaleString('en-US');
+    E('dot').style.background = danger ? 'var(--critical)' : 'var(--good)';
+
+    const v = Number(hf) / 1e18;
+    series.push({ v, t: Date.now() });
+    if (series.length > 180) series.shift();
+    drawChart();
+
+    if (lastHF !== null && hf > lastHF) {
+      document.querySelector('.hero').classList.add('flash');
+      setTimeout(() => document.querySelector('.hero').classList.remove('flash'), 1700);
+    }
+    lastHF = hf;
+  } catch (e) {
+    E('err').textContent = 'state: ' + e.message;
+    E('livetext').textContent = 'disconnected';
+    E('dot').style.background = 'var(--critical)';
+  }
+}
+
+const LABEL = {
+  CollateralAdded: ['rescue', '↑', 'Collateral added'],
+  HealthCritical: ['critical', '▲', 'Health critical'],
+  DebtIncreased: ['debt', '↓', 'Debt increased'],
+};
+
+async function events() {
+  try {
+    const r = await (await fetch('/api/events')).json();
+    const evs = r.events || [];
+    const body = E('rows');
+    if (!evs.length) { body.innerHTML = `<tr><td colspan="6" style="color:var(--text-3)">${r.note || 'no events yet'}</td></tr>`; return; }
+    body.innerHTML = evs.map(e => {
+      const [cls, icon, name] = LABEL[e.name] || ['', '•', e.name];
+      return `<tr>
+        <td><span class="ev ${cls}">${icon} ${name}</span></td>
+        <td>${e.block.toLocaleString('en-US')}</td>
+        <td>${e.amount ? fmtBig(e.amount) : '—'}</td>
+        <td>${e.healthFactor ? fmt(e.healthFactor) : '—'}</td>
+        <td>${e.by ? e.by.slice(0, 8) + '…' : '—'}</td>
+        <td><a href="https://sepolia.etherscan.io/tx/${e.tx}" target="_blank" rel="noopener">${e.tx.slice(0, 10)}…</a></td>
+      </tr>`;
+    }).join('');
+    if (evs.length > lastEventCount && lastEventCount > 0) {
+      body.firstElementChild.classList.add('flash');
+    }
+    lastEventCount = evs.length;
+  } catch (e) {
+    E('rows').innerHTML = `<tr><td colspan="6" style="color:var(--critical)">events: ${e.message}</td></tr>`;
+  }
+}
+
+tick(); events();
+setInterval(tick, 2000);
+setInterval(events, 6000);
+</script>
+</body>
+</html>
